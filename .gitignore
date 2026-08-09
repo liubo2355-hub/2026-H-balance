@@ -1,0 +1,23 @@
+﻿# Build output directories
+Debug/
+Release/
+build/
+*.out
+*.map
+*.bin
+*.hex
+*.lst
+*.d
+*.obj
+*.o
+
+# CCS / Eclipse workspace metadata (local)
+*.launch
+
+# Editor
+.vscode/
+*.swp
+
+# OS
+Thumbs.db
+.DS_Store
