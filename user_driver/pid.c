@@ -29,6 +29,7 @@ void PID_Init(PID_TypeDef *pid)
     pid->output_min     = -100.0f;
     pid->integral_limit =   50.0f;
     pid->integral_sep   =   10.0f;
+    pid->p_out = pid->i_out = pid->d_out = pid->raw_out = pid->out = 0.0f;
 }
 
 /**
@@ -61,9 +62,14 @@ float PID_Update(PID_TypeDef *pid, float measured)
 
     // ---- 合成输出并限幅 ----
     float output = P + I + D;
+    pid->p_out = P;
+    pid->i_out = I;
+    pid->d_out = D;
+    pid->raw_out = output;
     if (output > pid->output_max) output = pid->output_max;
     if (output < pid->output_min) output = pid->output_min;
 
+    pid->out = output;
     return output;
 }
 
@@ -72,6 +78,7 @@ float PID_Update(PID_TypeDef *pid, float measured)
  */
 void PID_Reset(PID_TypeDef *pid)
 {
+    pid->p_out = pid->i_out = pid->d_out = pid->raw_out = pid->out = 0.0f;
     pid->integral   = 0.0f;
     pid->last_error = 0.0f;
 }

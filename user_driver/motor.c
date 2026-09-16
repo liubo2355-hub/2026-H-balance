@@ -99,6 +99,12 @@ MotorStatus_t Motor_SetDirection(MotorAxis_t axis, uint8_t high_level)
     return MOTOR_OK;
 }
 
+uint32_t Motor_GetFrequency(MotorAxis_t axis)
+{
+    if (axis != MOTOR_AXIS_X || !s_busy) return 0U;
+    return MOTOR_STEP_TIMER_CLK_HZ / (DL_TimerA_getLoadValue(MOTOR_STEP_TIMER) + 1U);
+}
+
 uint8_t Motor_GetDirection(MotorAxis_t axis)
 {
     return (axis == MOTOR_AXIS_X) ? s_direction : 0U;

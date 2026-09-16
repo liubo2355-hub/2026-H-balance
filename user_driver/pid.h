@@ -26,6 +26,8 @@ typedef struct {
 
     float integral;            // 积分累积和
     float last_error;          // 上一次误差
+    /* Observed values from the last update, before/after PID output limiting. */
+    float p_out, i_out, d_out, raw_out, out;
 
     float output_max;          // 输出上限
     float output_min;          // 输出下限

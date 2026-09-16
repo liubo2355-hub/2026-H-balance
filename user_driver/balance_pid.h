@@ -27,6 +27,21 @@
 
 #include <stdint.h>
 
+/* Last completed control cycle; captured in main, never recomputes PID. */
+typedef struct {
+    float angle, target_angle, ball_pos, ball_vel, ball_target;
+    float ctrl_target, pos_err, p_out, i_out, d_out, pid_raw, pid_out;
+    float ff_out, pre_out, angle_raw, angle_err;
+    float kp_used, ki_used, kd_used, kff_used, kff2_used;
+    uint32_t t_ms, ctrl_dt, ctrl_max, data_age, motor_freq;
+    uint32_t confidence, active, motor_busy, motor_dir, mode, phase;
+    uint32_t pid_valid, new_data, rx_timeout, saturated, vision_status;
+} BalanceDebug;
+void Balance_CaptureDebug(uint32_t now, uint32_t dt);
+const BalanceDebug *Balance_GetDebug(void);
+extern volatile uint32_t g_ball_rx_tick_ms;
+extern volatile uint8_t g_ball_rx_seen, g_debug_vision_status;
+
 /* 控制周期 (ms), 与 K230 数据发送间隔 (≤20ms) 匹配 */
 #define CL_CTRL_PERIOD_MS  20U  /* 匹配 K230 50fps 帧间隔 */
 
@@ -84,7 +99,7 @@ int         Balance_IsAutoSeq(void);      // 自动序列运行中
 const char *Balance_GetStateStr(void);
 const char *Balance_GetAutoSeqPhaseStr(void);  // 自动序列阶段描述
 
-/** 请求回到 0° (退出平衡/上电时调用) */
+/** 请求回到中性角 (退出平衡/上电时调用) */
 void Balance_RequestGoHome(void);
 
 /** 执行一次归零角度闭环 (主循环控制周期调用), 返回 1=进行中 0=已完成 */

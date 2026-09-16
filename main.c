@@ -15,6 +15,7 @@
 #include "encoder.h"
 #include "mspm0_k230_comm.h"
 #include "balance_pid.h"
+#include "uart.h"
 
 // ========== K230 帧解析器全局实例 ==========
 K230_FrameParser g_k230_parser;
@@ -24,6 +25,8 @@ volatile uint32_t sys_tick_ms = 0;
 static uint32_t encoder_tick_acc  = 0;
 static uint32_t control_tick_acc  = 0;
 volatile uint8_t g_cl_trigger = 0;
+static uint32_t s_control_last_ms;
+static uint8_t s_control_seen;
 
 void SysTick_Handler(void)
 {
@@ -59,11 +62,16 @@ int main(void)
         // ---- 20ms 控制周期 ----
         if (g_cl_trigger) {
             g_cl_trigger = 0;
+            uint32_t now = sys_tick_ms;
+            uint32_t dt = s_control_seen ? now - s_control_last_ms : 0U;
+            s_control_last_ms = now;
+            s_control_seen = 1U;
             if (Balance_IsActive()) {
                 Balance_Control();
             } else {
                 Balance_GoHome();   // 归零中或空闲(no-op)
             }
+            Balance_CaptureDebug(now, dt);
         }
 
         // 完全空闲时确保电机停止
@@ -71,5 +79,6 @@ int main(void)
             && Motor_IsBusy(MOTOR_AXIS_X)) {
             Motor_Stop(MOTOR_AXIS_X);
         }
+        UART_SendVOFA();
     }
 }

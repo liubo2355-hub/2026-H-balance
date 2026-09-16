@@ -61,15 +61,26 @@
 float g_balance_kp   = 0.40f;
 float g_balance_ki   = 0.018f;
 float g_balance_kd   = 5.0f;
-float g_balance_kff  = -0.325f;
-float g_balance_kff2 = -0.002f;
+float g_balance_kff  = -0.050f;
+float g_balance_kff2 = -0.000f;
+// float g_balance_kff  = -0.325f;
+// float g_balance_kff2 = -0.002f;
 
 /* 输出方向 (+1 或 -1) */
-#define BALANCE_DIRECTION_SIGN   (1.0f)
+#define BALANCE_DIRECTION_SIGN   (-1.0f)
 
 /* 机械参数 */
-#define BALANCE_NEUTRAL_ANGLE_DEG  0.0f
+#define BALANCE_NEUTRAL_ANGLE_DEG  39.8f
 #define BALANCE_MAX_ANGLE_DEG      30.0f
+#define BALANCE_MIN_TARGET_DEG (BALANCE_NEUTRAL_ANGLE_DEG - BALANCE_MAX_ANGLE_DEG)
+#define BALANCE_MAX_TARGET_DEG (BALANCE_NEUTRAL_ANGLE_DEG + BALANCE_MAX_ANGLE_DEG)
+
+static float Balance_ClampTarget(float angle)
+{
+    if (angle > BALANCE_MAX_TARGET_DEG) return BALANCE_MAX_TARGET_DEG;
+    if (angle < BALANCE_MIN_TARGET_DEG) return BALANCE_MIN_TARGET_DEG;
+    return angle;
+}
 
 /* 保护 */
 #define BALANCE_ERROR_TIMEOUT_MS   500U
@@ -87,6 +98,11 @@ volatile float   g_ball_velocity_mm_s = 0.0f;
 volatile uint8_t g_ball_data_valid   = 0;
 volatile uint8_t g_ball_confidence   = 0;
 volatile uint8_t g_ball_status       = 0;
+volatile uint32_t g_ball_rx_tick_ms;
+volatile uint8_t g_ball_rx_seen, g_debug_vision_status;
+static BalanceDebug s_debug;
+static uint8_t s_debug_valid, s_debug_fresh, s_debug_saturated;
+static float s_debug_ff, s_debug_pre, s_debug_raw;
 
 /* 系统时间戳 (main.c) */
 extern volatile uint32_t sys_tick_ms;
@@ -187,6 +203,8 @@ void Balance_Init(void)
 
 void Balance_Control(void)
 {
+    s_debug_valid = s_debug_fresh = s_debug_saturated = 0U;
+    s_debug_ff = s_debug_pre = s_debug_raw = 0.0f;
     /* ---- 蜂鸣计数器 ---- */
     if (s_beep_count > 0) {
         s_beep_count--;
@@ -256,6 +274,7 @@ void Balance_Control(void)
     }
     if (primask == 0U) __enable_irq();
 
+    s_debug_fresh = has_new_data;
     if (has_new_data) {
         s_timeout_count   = 0;
         s_last_error      = error_mm;
@@ -274,10 +293,13 @@ void Balance_Control(void)
     if (fabsf(error_mm) < BALANCE_DEADZONE_MM) error_mm = 0.0f;
 
     float pid_out = PID_Update(&balance_pid, error_mm);
+    s_debug_valid = 1U;
+    if (balance_pid.raw_out != balance_pid.out) s_debug_saturated |= 1U;
     pid_out *= BALANCE_DIRECTION_SIGN;
     float abs_v = fabsf(velocity_mm_s);
-    pid_out += s_kff * velocity_mm_s
-             + s_kff2 * velocity_mm_s * abs_v;
+    s_debug_ff = BALANCE_DIRECTION_SIGN * (s_kff * velocity_mm_s
+               + s_kff2 * velocity_mm_s * abs_v);
+    pid_out += s_debug_ff;
 
     /* 机械不对称补偿: 逆时针方向(重力辅助)降低有效增益, 防止过冲震荡 */
     if (pid_out < 0.0f) {
@@ -285,8 +307,9 @@ void Balance_Control(void)
     }
 
     s_target_angle = BALANCE_NEUTRAL_ANGLE_DEG + pid_out;
-    if (s_target_angle >  BALANCE_MAX_ANGLE_DEG) s_target_angle =  BALANCE_MAX_ANGLE_DEG;
-    if (s_target_angle < -BALANCE_MAX_ANGLE_DEG) s_target_angle = -BALANCE_MAX_ANGLE_DEG;
+    s_debug_raw = s_target_angle;
+    s_target_angle = Balance_ClampTarget(s_target_angle);
+    if (s_target_angle != s_debug_raw) s_debug_saturated |= 2U;
 
     /* 预动作衰减前馈: PA31后延时100ms再叠加, 线性衰减至零, PID始终在线 */
     if (s_car_start_flag) {
@@ -296,18 +319,23 @@ void Balance_Control(void)
             float    pa_dur_ms = g_pre_action_hold_s * 1000.0f;
             if (active_ms < (uint32_t)pa_dur_ms) {
                 float decay = 1.0f - (float)active_ms / pa_dur_ms;
-                s_target_angle += g_pre_action_angle_deg * decay;
+                s_debug_pre = g_pre_action_angle_deg * decay;
+                s_target_angle += s_debug_pre;
+                if (s_target_angle > BALANCE_MAX_TARGET_DEG ||
+                    s_target_angle < BALANCE_MIN_TARGET_DEG) s_debug_saturated |= 4U;
                 /* 叠加后重新钳位 */
-                if (s_target_angle >  BALANCE_MAX_ANGLE_DEG) s_target_angle =  BALANCE_MAX_ANGLE_DEG;
-                if (s_target_angle < -BALANCE_MAX_ANGLE_DEG) s_target_angle = -BALANCE_MAX_ANGLE_DEG;
+                s_target_angle = Balance_ClampTarget(s_target_angle);
             }
         }
     }
 
     /* 自动序列阶段0: 若小球超过+60mm, 强制最大回拉角度 */
     if (s_bal_state == BAL_STATE_AUTO_SEQ && s_auto_seq_phase == AUTO_SEQ_PHASE_0) {
-        if (error_mm > AUTO_SEQ_PHASE0_MAX_MM)
-            s_target_angle = -BALANCE_MAX_ANGLE_DEG;
+        if (error_mm > AUTO_SEQ_PHASE0_MAX_MM) {
+            s_debug_saturated |= 8U;
+            s_target_angle = Balance_ClampTarget(BALANCE_NEUTRAL_ANGLE_DEG
+                - BALANCE_DIRECTION_SIGN * BALANCE_MAX_ANGLE_DEG);
+        }
     }
 
     float cur_angle = Encoder_GetAngle(ENCODER_AXIS_X);
@@ -441,26 +469,30 @@ const char *Balance_GetAutoSeqPhaseStr(void)
 void Balance_RequestGoHome(void)
 {
     PID_Reset(&balance_pid);
+    s_target_angle = BALANCE_NEUTRAL_ANGLE_DEG;
     s_go_home = 1;
 }
 
 
 /**
- * @brief  执行一次归零角度闭环 (每控制周期调用)
- * @return 1=仍在归零中, 0=已到 0°
+ * @brief  执行一次回中性角闭环 (每控制周期调用)
+ * @return 1=仍在归零中, 0=已到中性角
  */
 int Balance_GoHome(void)
 {
     if (!s_go_home) return 0;
 
     float cur_angle = Encoder_GetAngle(ENCODER_AXIS_X);
-    float angle_err = 0.0f - cur_angle;   // target = 0°
+    float angle_err = BALANCE_NEUTRAL_ANGLE_DEG - cur_angle;
     while (angle_err >  180.0f) angle_err -= 360.0f;
     while (angle_err < -180.0f) angle_err += 360.0f;
 
     /* 滞回: 停止时用宽阈值, 运行中用窄阈值, 防止归零到位时的边界震荡 */
     if (s_last_motor_dir == -1) {
-        if (fabsf(angle_err) <= CL_START_THRESHOLD_DEG) return 0;
+        if (fabsf(angle_err) <= CL_START_THRESHOLD_DEG) {
+            s_go_home = 0;
+            return 0;
+        }
     } else {
         if (fabsf(angle_err) <= CL_STOP_THRESHOLD_DEG) {
             Motor_Stop(MOTOR_AXIS_X);
@@ -499,3 +531,55 @@ float   Balance_GetVelocity(void)     { return s_last_velocity; }
 float   Balance_GetTargetAngle(void)  { return s_target_angle; }
 float   Balance_GetCurrentAngle(void) { return Encoder_GetAngle(ENCODER_AXIS_X); }
 uint8_t Balance_GetConfidence(void)   { return g_ball_confidence; }
+
+void Balance_CaptureDebug(uint32_t now, uint32_t dt)
+{
+    s_debug.t_ms = now;
+    s_debug.ctrl_dt = dt;
+    if (dt > s_debug.ctrl_max) s_debug.ctrl_max = dt;
+    s_debug.active = (uint32_t)Balance_IsActive();
+    s_debug.mode = s_debug.active ? (uint32_t)s_bal_state : (s_go_home ? 3U : 0U);
+    s_debug.phase = Balance_IsAutoSeq() ? (uint32_t)s_auto_seq_phase + 1U : 0U;
+    s_debug.angle = Balance_GetCurrentAngle();
+    s_debug.target_angle = s_debug.active ? s_target_angle : BALANCE_NEUTRAL_ANGLE_DEG;
+    s_debug.angle_err = s_debug.target_angle - s_debug.angle;
+    while (s_debug.angle_err > 180.0f) s_debug.angle_err -= 360.0f;
+    while (s_debug.angle_err < -180.0f) s_debug.angle_err += 360.0f;
+    s_debug.ball_pos = s_last_error;
+    s_debug.ball_vel = s_last_velocity;
+    s_debug.ball_target = g_ball_target_mm;
+    s_debug.ctrl_target = balance_pid.setpoint;
+    s_debug.pid_valid = s_debug.active && s_debug_valid;
+    s_debug.new_data = s_debug.active && s_debug_fresh;
+    s_debug.rx_timeout = s_debug.active &&
+        s_timeout_count > (BALANCE_ERROR_TIMEOUT_MS / CL_CTRL_PERIOD_MS);
+    s_debug.pos_err = s_debug.pid_valid ? balance_pid.last_error : 0.0f;
+    s_debug.p_out = s_debug.pid_valid ? balance_pid.p_out : 0.0f;
+    s_debug.i_out = s_debug.pid_valid ? balance_pid.i_out : 0.0f;
+    s_debug.d_out = s_debug.pid_valid ? balance_pid.d_out : 0.0f;
+    s_debug.pid_raw = s_debug.pid_valid ? balance_pid.raw_out : 0.0f;
+    s_debug.pid_out = s_debug.pid_valid ? balance_pid.out : 0.0f;
+    s_debug.ff_out = s_debug.pid_valid ? s_debug_ff : 0.0f;
+    s_debug.pre_out = s_debug.pid_valid ? s_debug_pre : 0.0f;
+    s_debug.angle_raw = s_debug.pid_valid ? s_debug_raw : 0.0f;
+    s_debug.saturated = s_debug.pid_valid ? s_debug_saturated : 0U;
+    s_debug.kp_used = balance_pid.Kp;
+    s_debug.ki_used = balance_pid.Ki;
+    s_debug.kd_used = balance_pid.Kd;
+    s_debug.kff_used = s_kff;
+    s_debug.kff2_used = s_kff2;
+    s_debug.motor_busy = Motor_IsBusy(MOTOR_AXIS_X);
+    s_debug.motor_dir = Motor_GetDirection(MOTOR_AXIS_X);
+    s_debug.motor_freq = Motor_GetFrequency(MOTOR_AXIS_X);
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t tick = g_ball_rx_tick_ms;
+    uint8_t seen = g_ball_rx_seen;
+    s_debug.confidence = g_ball_confidence;
+    s_debug.vision_status = g_debug_vision_status;
+    uint32_t sample_now = sys_tick_ms;
+    if (primask == 0U) __enable_irq();
+    s_debug.data_age = seen ? (uint32_t)(sample_now - tick) : UINT32_MAX;
+}
+
+const BalanceDebug *Balance_GetDebug(void) { return &s_debug; }

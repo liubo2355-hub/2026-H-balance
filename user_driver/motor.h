@@ -44,6 +44,7 @@ typedef enum { MOTOR_OK = 0, MOTOR_ERROR, MOTOR_BUSY } MotorStatus_t;
 void Motor_Init(void);
 MotorStatus_t Motor_SetDirection(MotorAxis_t axis, uint8_t high_level);
 uint8_t Motor_GetDirection(MotorAxis_t axis);
+uint32_t Motor_GetFrequency(MotorAxis_t axis);
 /* 定步运行：按指定频率输出steps个脉冲；运行中再次启动会返回MOTOR_BUSY。 */
 MotorStatus_t Motor_Start(MotorAxis_t axis, uint32_t steps,
                           uint32_t frequency_hz);
