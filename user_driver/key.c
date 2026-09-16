@@ -89,6 +89,11 @@ static const TuneParamDef s_pre_params[] = {
 };
 /* 自动序列参数 */
 static const TuneParamDef s_seq_params[] = {
+    {"Kp", PT_FLOAT, &g_task1_kp, 0.01f},
+    {"Ki", PT_FLOAT, &g_task1_ki, 0.001f},
+    {"Kd", PT_FLOAT, &g_task1_kd, 0.1f},
+    {"KFF", PT_FLOAT, &g_task1_kff, 0.01f},
+    {"KFF2", PT_FLOAT, &g_task1_kff2, 0.0005f},
     {"Phase0 Ramp", PT_UINT32, &g_auto_seq_phase0_ramp_ms, 100.0f},
     {"Phase1 Ramp", PT_UINT32, &g_auto_seq_phase1_ramp_ms, 100.0f},
 };
@@ -99,7 +104,7 @@ static const struct {
 } s_tune_cats[] = {
     {"Balance PID", s_pid_params, 5},
     {"Pre-Action",  s_pre_params, 3},
-    {"TASK 1",    s_seq_params, 2},
+    {"TASK 1",    s_seq_params, 7},
 };
 
 static int s_tune_cat   = 0;   // 当前调参分类索引
@@ -408,6 +413,12 @@ void Menu_Run(void)
 
     /* ---- 小球平衡模式 (先绘制后处理: OK 设置 draw_needed 留给下一轮主菜单) ---- */
     if (Balance_IsActive()) {
+        static uint32_t last_task_phase;
+        uint32_t task_phase = Balance_IsAutoSeq() ? Balance_GetDebug()->phase : 0U;
+        if (task_phase != last_task_phase) {
+            last_task_phase = task_phase;
+            draw_needed = 1;
+        }
         if (draw_needed) { draw_needed = 0; _draw_balance_running(); }
         if (KEY_OK()) { Balance_Stop(); menu_cursor = 0; draw_needed = 1; }
         return;

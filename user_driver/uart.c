@@ -61,6 +61,7 @@ static const struct { const char *name; size_t offset; uint8_t is_float; } s_fie
     {"ctrl_dt", offsetof(BalanceDebug, ctrl_dt), 0U},
     {"ctrl_max", offsetof(BalanceDebug, ctrl_max), 0U},
     {"data_age", offsetof(BalanceDebug, data_age), 0U},
+    {"task_stable_ms", offsetof(BalanceDebug, task_stable_ms), 0U},
 };
 
 void UART_SendVOFA(void)

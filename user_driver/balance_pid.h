@@ -37,6 +37,7 @@ typedef struct {
     uint32_t confidence, active, motor_busy, motor_dir, mode, phase;
     uint32_t pid_valid, new_data, rx_timeout, saturated, vision_status;
     uint32_t stuck_active, stuck_elapsed_ms;
+    uint32_t task_stable_ms;
     float stuck_range_mm;
 } BalanceDebug;
 void Balance_CaptureDebug(uint32_t now, uint32_t dt);
@@ -68,7 +69,7 @@ void Balance_Control(void);
 
 /** 启动/停止 */
 void Balance_Start(void);
-void Balance_StartAutoSeq(void);    // 启动自动序列: +50mm(5s) → -50mm
+void Balance_StartAutoSeq(void);    // TASK 1: +60 mm / -60 mm, each stable for 4 s
 void Balance_Stop(void);
 int  Balance_IsActive(void);
 
@@ -83,6 +84,11 @@ extern float g_balance_ki;
 extern float g_balance_kd;
 extern float g_balance_kff;
 extern float g_balance_kff2;
+extern float g_task1_kp;
+extern float g_task1_ki;
+extern float g_task1_kd;
+extern float g_task1_kff;
+extern float g_task1_kff2;
 
 /** 预动作参数 (菜单可调) */
 extern float    g_pre_action_angle_deg;   // 预动作抬升角度 a
