@@ -99,7 +99,7 @@ static const struct {
 } s_tune_cats[] = {
     {"Balance PID", s_pid_params, 5},
     {"Pre-Action",  s_pre_params, 3},
-    {"Auto Seq",    s_seq_params, 2},
+    {"TASK 1",    s_seq_params, 2},
 };
 
 static int s_tune_cat   = 0;   // 当前调参分类索引
@@ -146,7 +146,7 @@ static void _draw_line(int line, int is_cursor, const char *text)
  * ================================================================ */
 static void _draw_main_menu(void)
 {
-    const char *items[] = { "Set Target", "Ball Balance", "Auto Seq", "Tuning", "Show Data" };
+    const char *items[] = { "Set Target", "Ball Balance", "TASK 1", "Tuning", "Show Data" };
     int count = 5;
 
     /* 滚动: 光标在底部时偏移 */

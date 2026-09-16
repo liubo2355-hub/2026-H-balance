@@ -36,6 +36,8 @@ typedef struct {
     uint32_t t_ms, ctrl_dt, ctrl_max, data_age, motor_freq;
     uint32_t confidence, active, motor_busy, motor_dir, mode, phase;
     uint32_t pid_valid, new_data, rx_timeout, saturated, vision_status;
+    uint32_t stuck_active, stuck_elapsed_ms;
+    float stuck_range_mm;
 } BalanceDebug;
 void Balance_CaptureDebug(uint32_t now, uint32_t dt);
 const BalanceDebug *Balance_GetDebug(void);
