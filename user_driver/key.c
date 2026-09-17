@@ -77,35 +77,33 @@ static void _tune_set(const TuneParamDef *p, float val) {
 static const TuneParamDef s_pid_params[] = {
     {"Kp",   PT_FLOAT,  &g_balance_kp,   0.01f},
     {"Ki",   PT_FLOAT,  &g_balance_ki,   0.001f},
-    {"Kd",   PT_FLOAT,  &g_balance_kd,   0.1f},
-    {"KFF",  PT_FLOAT,  &g_balance_kff,  0.01f},
-    {"KFF2", PT_FLOAT,  &g_balance_kff2, 0.0005f},
+    {"Kv", PT_FLOAT, &g_balance_kd, 0.01f},
 };
 /* 预动作参数 */
-static const TuneParamDef s_pre_params[] = {
-    {"Angle",    PT_FLOAT,  &g_pre_action_angle_deg, 1.0f},
-    {"Duration", PT_FLOAT,  &g_pre_action_hold_s,    0.5f},
-    {"Delay",    PT_UINT32, &g_pre_action_delay_ms,  50.0f},
-};
+
 /* 自动序列参数 */
 static const TuneParamDef s_seq_params[] = {
     {"Kp", PT_FLOAT, &g_task1_kp, 0.01f},
     {"Ki", PT_FLOAT, &g_task1_ki, 0.001f},
-    {"Kd", PT_FLOAT, &g_task1_kd, 0.1f},
-    {"KFF", PT_FLOAT, &g_task1_kff, 0.01f},
-    {"KFF2", PT_FLOAT, &g_task1_kff2, 0.0005f},
+    {"Kv", PT_FLOAT, &g_task1_kd, 0.01f},
     {"Phase0 Ramp", PT_UINT32, &g_auto_seq_phase0_ramp_ms, 100.0f},
     {"Phase1 Ramp", PT_UINT32, &g_auto_seq_phase1_ramp_ms, 100.0f},
+};
+static const TuneParamDef s_task2_params[] = {
+    {"Kp", PT_FLOAT, &g_task2_kp, 0.01f},
+    {"Ki", PT_FLOAT, &g_task2_ki, 0.001f},
+    {"Kv", PT_FLOAT, &g_task2_kd, 0.01f},
 };
 static const struct {
     const char         *name;
     const TuneParamDef *params;
     int                 count;
 } s_tune_cats[] = {
-    {"Balance PID", s_pid_params, 5},
-    {"Pre-Action",  s_pre_params, 3},
-    {"TASK 1",    s_seq_params, 7},
+    {"Balance Profile", s_pid_params, 3},
+    {"TASK 1",    s_seq_params, 5},
+    {"TASK 2",    s_task2_params, 3},
 };
+#define TUNE_CATEGORY_COUNT ((int)(sizeof(s_tune_cats) / sizeof(s_tune_cats[0])))
 
 static int s_tune_cat   = 0;   // 当前调参分类索引
 static int s_tune_param = 0;   // 当前参数索引
@@ -151,8 +149,8 @@ static void _draw_line(int line, int is_cursor, const char *text)
  * ================================================================ */
 static void _draw_main_menu(void)
 {
-    const char *items[] = { "Set Target", "Ball Balance", "TASK 1", "Tuning", "Show Data" };
-    int count = 5;
+    const char *items[] = { "Set Target", "Ball Balance", "TASK 1", "TASK 2", "Tuning", "Show Data" };
+    int count = 6;
 
     /* 滚动: 光标在底部时偏移 */
     int scroll = (menu_cursor >= 3) ? (menu_cursor - 2) : 0;
@@ -263,15 +261,16 @@ static void _draw_tune_cat(void)
 {
     OLED_Clear();
     OLED_ShowString(0, 0, (u8 *)"-- Tuning --", 16);
-    for (int i = 0; i < 3; i++) {
-        _draw_line(i + 1, (i == s_tune_cat), s_tune_cats[i].name);
+    int scroll = s_tune_cat >= 3 ? s_tune_cat - 2 : 0;
+    for (int i = scroll; i < TUNE_CATEGORY_COUNT && i < scroll + 3; i++) {
+        _draw_line(i - scroll + 1, (i == s_tune_cat), s_tune_cats[i].name);
     }
     OLED_Refresh();
 }
 static void _handle_tune_cat(void)
 {
     if (KEY_UP())   { if (s_tune_cat > 0) { s_tune_cat--; draw_needed = 1; } }
-    if (KEY_DOWN()) { if (s_tune_cat < 2) { s_tune_cat++; draw_needed = 1; } }
+    if (KEY_DOWN()) { if (s_tune_cat + 1 < TUNE_CATEGORY_COUNT) { s_tune_cat++; draw_needed = 1; } }
     if (KEY_OK())   { s_in_tuning = 2; s_tune_param = 0; draw_needed = 1; }
     if (KEY_BACK()) { s_in_tuning = 0; menu_cursor = 4; draw_needed = 1; }
 }
@@ -339,7 +338,7 @@ static void _handle_tune_adjust(void)
 static void _handle_main_menu(void)
 {
     if (KEY_UP())   { if (menu_cursor > 0) { menu_cursor--; draw_needed = 1; } }
-    if (KEY_DOWN()) { if (menu_cursor < 4) { menu_cursor++; draw_needed = 1; } }
+    if (KEY_DOWN()) { if (menu_cursor < 5) { menu_cursor++; draw_needed = 1; } }
     if (KEY_OK()) {
         switch (menu_cursor) {
         case 0: // Set Target
@@ -354,12 +353,23 @@ static void _handle_main_menu(void)
             Balance_StartAutoSeq();
             draw_needed  = 1;
             break;
-        case 3: // Tuning
+        case 3: // TASK 2
+            /* Refresh before starting the 6s clock: OLED masks interrupts. */
+            OLED_Clear();
+            OLED_ShowString(0, 0, (u8 *)"TASK 2 running", 16);
+            OLED_ShowString(0, 16, (u8 *)"+60 -> -60 -> O", 16);
+            OLED_ShowString(0, 32, (u8 *)"Limit: 6s", 16);
+            OLED_ShowString(0, 48, (u8 *)"OK to Stop", 16);
+            OLED_Refresh();
+            Balance_StartTask2();
+            draw_needed = 1;
+            break;
+        case 4: // Tuning
             s_in_tuning  = 1;
             s_tune_cat   = 0;
             draw_needed  = 1;
             break;
-        case 4: // Show Data
+        case 5: // Show Data
             s_show_data  = 1;
             draw_needed  = 1;
             s_data_draw_tick = 0;
@@ -419,7 +429,11 @@ void Menu_Run(void)
             last_task_phase = task_phase;
             draw_needed = 1;
         }
-        if (draw_needed) { draw_needed = 0; _draw_balance_running(); }
+        /* Keep the SysTick timebase and vision RX running during TASK 2. */
+        if (!Balance_IsTask2Running() && draw_needed) {
+            draw_needed = 0;
+            _draw_balance_running();
+        }
         if (KEY_OK()) { Balance_Stop(); menu_cursor = 0; draw_needed = 1; }
         return;
     }

@@ -54,6 +54,11 @@ static const struct { const char *name; size_t offset; uint8_t is_float; } s_fie
     {"rx_timeout", offsetof(BalanceDebug, rx_timeout), 0U},
     {"saturated", offsetof(BalanceDebug, saturated), 0U},
     {"vision_status", offsetof(BalanceDebug, vision_status), 0U},
+    {"profile_velocity", offsetof(BalanceDebug, profile_velocity), 1U},
+    {"profile_reference", offsetof(BalanceDebug, profile_reference), 1U},
+    {"stopping_distance", offsetof(BalanceDebug, stopping_distance), 1U},
+    {"braking", offsetof(BalanceDebug, braking), 0U},
+    {"settled", offsetof(BalanceDebug, settled), 0U},
     {"stuck_active", offsetof(BalanceDebug, stuck_active), 0U},
     {"stuck_elapsed_ms", offsetof(BalanceDebug, stuck_elapsed_ms), 0U},
     {"stuck_range_mm", offsetof(BalanceDebug, stuck_range_mm), 1U},
@@ -62,6 +67,7 @@ static const struct { const char *name; size_t offset; uint8_t is_float; } s_fie
     {"ctrl_max", offsetof(BalanceDebug, ctrl_max), 0U},
     {"data_age", offsetof(BalanceDebug, data_age), 0U},
     {"task_stable_ms", offsetof(BalanceDebug, task_stable_ms), 0U},
+    {"task_elapsed_ms", offsetof(BalanceDebug, task_elapsed_ms), 0U},
 };
 
 void UART_SendVOFA(void)

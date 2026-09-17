@@ -4,22 +4,10 @@
  */
 
 
-/**
- * @file    balance_pid.h
- * @brief   小球平衡控制系统 — 位置环 PID
- *
- * 架构:
- *   K230 串口 18B帧 → x_mm + vx_mm_s
- *       ↓
- *   位置式 PID (balance_pid)
- *       ↓
- *   目标角度 → 步进电机闭环
- *
- * 调参核心参数 (在 balance_pid.c 中修改):
- *   BALANCE_KP, BALANCE_KI, BALANCE_KD     — PID 系数
- *   BALANCE_DIRECTION_SIGN                  — ±1, 输出方向
- *   BALANCE_NEUTRAL_ANGLE_DEG               — 基准角度
- *   BALANCE_MAX_ANGLE_DEG                   — 最大倾斜角度
+/* Ball position/velocity profile controller with encoder angle feedback.
+ * K230 position (mm) -> filtered position and estimated velocity ->
+ * distance-based speed reference -> motor target angle (degrees).
+ * Legacy API names are preserved; see docs/balance_profile.md.
  */
 
 #ifndef BALANCE_PID_H
@@ -33,11 +21,13 @@ typedef struct {
     float ctrl_target, pos_err, p_out, i_out, d_out, pid_raw, pid_out;
     float ff_out, pre_out, angle_raw, angle_err;
     float kp_used, ki_used, kd_used, kff_used, kff2_used;
+    float profile_velocity, profile_reference, stopping_distance;
+    uint32_t braking, settled;
     uint32_t t_ms, ctrl_dt, ctrl_max, data_age, motor_freq;
     uint32_t confidence, active, motor_busy, motor_dir, mode, phase;
     uint32_t pid_valid, new_data, rx_timeout, saturated, vision_status;
     uint32_t stuck_active, stuck_elapsed_ms;
-    uint32_t task_stable_ms;
+    uint32_t task_stable_ms, task_elapsed_ms;
     float stuck_range_mm;
 } BalanceDebug;
 void Balance_CaptureDebug(uint32_t now, uint32_t dt);
@@ -46,6 +36,7 @@ extern volatile uint32_t g_ball_rx_tick_ms;
 extern volatile uint8_t g_ball_rx_seen, g_debug_vision_status;
 
 /* 控制周期 (ms), 与 K230 数据发送间隔 (≤20ms) 匹配 */
+/* Outer profile updates on fresh samples; angle inner loop uses this period. */
 #define CL_CTRL_PERIOD_MS  20U  /* 匹配 K230 50fps 帧间隔 */
 
 /* ================================================================
@@ -70,6 +61,8 @@ void Balance_Control(void);
 /** 启动/停止 */
 void Balance_Start(void);
 void Balance_StartAutoSeq(void);    // TASK 1: +60 mm / -60 mm, each stable for 4 s
+void Balance_StartTask2(void);
+int Balance_IsTask2Running(void);
 void Balance_Stop(void);
 int  Balance_IsActive(void);
 
@@ -81,7 +74,8 @@ float Balance_GetBallTarget(void);
 /** 平衡 PID 参数 (菜单可调) */
 extern float g_balance_kp;
 extern float g_balance_ki;
-extern float g_balance_kd;
+extern float g_balance_kd; /* Compatibility name: Kv in deg/(mm/s), NOT old Kd. */
+/* Legacy KFF/pre-action symbols retained for source compatibility, inactive. */
 extern float g_balance_kff;
 extern float g_balance_kff2;
 extern float g_task1_kp;
@@ -89,6 +83,7 @@ extern float g_task1_ki;
 extern float g_task1_kd;
 extern float g_task1_kff;
 extern float g_task1_kff2;
+extern float g_task2_kp, g_task2_ki, g_task2_kd, g_task2_kff, g_task2_kff2;
 
 /** 预动作参数 (菜单可调) */
 extern float    g_pre_action_angle_deg;   // 预动作抬升角度 a
