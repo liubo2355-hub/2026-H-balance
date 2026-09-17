@@ -9,6 +9,7 @@
 #define TASK3_ERROR_LIMIT_MM 15.0f
 #define TASK3_SLEW_DEG_S 70.0f
 #define TASK3_VISION_AGE_MS 100U
+#define TASK3_PHASE_LEAD_MS 100U /* Reduced after 180 ms over-led the negative half-cycle. */
 #define TASK3_DEFAULT_KA 0.012f /* Bounded trial value, not a measured plant inverse. */
 #define TASK3_MAX_KA 0.020f     /* <=5.93 motor degrees after the 1.5 gain. */
 
@@ -18,7 +19,8 @@ typedef struct {
     uint32_t start, tick, elapsed_ms, samples, violations;
     uint8_t phase, initialized;
     float position, velocity, command, error, max_error, ff;
-    Task3Reference reference;
+    Task3Reference reference;         /* unshifted reference for scoring/telemetry */
+    Task3Reference control_reference; /* phase-led reference used by the controller */
 } Task3;
 
 static inline float Task3_Clamp(float x, float lo, float hi)
@@ -49,6 +51,7 @@ static inline void Task3_Start(Task3 *s, uint32_t now, int ready)
     *s = (Task3){0};
     s->start = now;
     s->reference = Task3_Reference(0U);
+    s->control_reference = Task3_Reference(TASK3_PHASE_LEAD_MS);
     s->phase = ready ? TASK3_RUNNING : TASK3_BAD_START;
 }
 
@@ -79,6 +82,7 @@ static inline float Task3_Update(Task3 *s, PID_TypeDef *g, float measured,
     }
     s->elapsed_ms = tick - s->start;
     s->reference = Task3_Reference(s->elapsed_ms);
+    s->control_reference = Task3_Reference(s->elapsed_ms + TASK3_PHASE_LEAD_MS);
     s->error = s->reference.position - measured;
     if (fabsf(s->error) > s->max_error) s->max_error = fabsf(s->error);
     s->samples++;
@@ -100,11 +104,11 @@ static inline float Task3_Update(Task3 *s, PID_TypeDef *g, float measured,
     s->position += dt / (0.015f + dt) * (measured - s->position);
     float raw_v = Task3_Clamp((s->position - previous) / dt, -500.0f, 500.0f);
     s->velocity += dt / (0.025f + dt) * (raw_v - s->velocity);
-    g->last_error = s->reference.position - s->position;
+    g->last_error = s->control_reference.position - s->position;
     g->p_out = g->Kp * g->last_error;
-    g->d_out = g->Kd * (s->reference.velocity - s->velocity);
+    g->d_out = g->Kd * (s->control_reference.velocity - s->velocity);
     g->i_out = 0.0f;
-    s->ff = Task3_LimitKa(ka) * s->reference.acceleration;
+    s->ff = Task3_LimitKa(ka) * s->control_reference.acceleration;
     g->raw_out = 1.5f * (g->p_out + g->d_out + s->ff);
     float target = Task3_Clamp(g->raw_out, g->output_min, g->output_max);
     s->command += Task3_Clamp(target - s->command,

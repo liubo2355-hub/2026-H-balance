@@ -21,6 +21,8 @@ int task_test(void)
     r = Task3_Reference(3000);
     CHECK(NEAR(r.position, -80, 0.001f) && r.acceleration > 197.0f);
     CHECK(NEAR(Task3_Reference(4000).position, 0, 0.001f));
+    CHECK(NEAR(Task3_Reference(TASK3_PHASE_LEAD_MS).position,
+              Task3_Reference(4000U + TASK3_PHASE_LEAD_MS).position, 0.001f));
     CHECK(NEAR(Task3_Reference(4010).position, Task3_Reference(10).position, 0.001f));
     CHECK(fabsf(Task3_Reference(3999).position - Task3_Reference(4000).position) < 0.13f);
 
@@ -97,9 +99,9 @@ int task_test(void)
             CHECK(fabsf(u - previous) <= 1.401f);
             CHECK(fabsf(u) <= 5.923f);
             if (trial == 0) CHECK(u == 0 && s.ff == 0);
-            if (trial == 1 && t == 1000) CHECK(NEAR(u, -3.55306f, 0.001f));
-            if (trial == 1 && t == 3000) CHECK(NEAR(u, 3.55306f, 0.001f));
-            if (t == 2000 || t == 4000) CHECK(fabsf(u) < 0.001f);
+            if (trial == 1 && t == 1000) CHECK(NEAR(u, -3.50931f, 0.001f));
+            if (trial == 1 && t == 3000) CHECK(NEAR(u, 3.50931f, 0.001f));
+            if (trial == 0 && (t == 2000 || t == 4000)) CHECK(fabsf(u) < 0.001f);
             previous = u;
         }
     }
