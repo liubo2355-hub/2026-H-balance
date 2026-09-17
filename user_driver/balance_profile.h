@@ -11,7 +11,7 @@
  * These are starting values for this mechanism, not calibrated conversions.
  */
 #define PROFILE_ACCEL_MM_S2       100.0f
-#define PROFILE_MAX_SPEED_MM_S     50.0f
+#define PROFILE_MAX_SPEED_MM_S     40.0f
 #define PROFILE_REF_ACCEL_MM_S2    80.0f
 #define PROFILE_CENTER_MM           2.0f
 #define PROFILE_EXIT_MM             4.0f
@@ -19,7 +19,8 @@
 #define PROFILE_EXIT_SPEED         12.0f
 #define PROFILE_OUTPUT_GAIN         1.5f
 #define PROFILE_SLEW_DEG_S         27.0f
-#define PROFILE_BRAKE_SLEW_DEG_S   90.0f
+#define PROFILE_BRAKE_SLEW_DEG_S   70.0f
+#define PROFILE_REVERSE_SLEW_DEG_S 150.0f
 
 /* 200 Hz measured about 23.4 deg/s in the supplied trace. Proportional,
  * quantized tracking avoids waiting for a 5-degree error before speeding up.
@@ -130,9 +131,17 @@ static inline float Profile_Update(BalanceProfile *s, PID_TypeDef *gains,
      * motion AWAY from the endpoint where the braking-distance flag is zero.
      * Preserve the gentle slew for acceleration and low-speed holding.
      */
-    float slew = (fabsf(s->velocity) > PROFILE_CENTER_SPEED &&
-                  change * s->velocity < 0.0f)
-                 ? PROFILE_BRAKE_SLEW_DEG_S : PROFILE_SLEW_DEG_S;
+    int reversing_output = (fabsf(s->command) > 0.5f &&
+                            command * s->command < 0.0f);
+    float slew;
+    if (reversing_output) {
+        /* Cross zero quickly when the required platform tilt changes sign. */
+        slew = PROFILE_REVERSE_SLEW_DEG_S;
+    } else {
+        slew = (fabsf(s->velocity) > PROFILE_CENTER_SPEED &&
+                change * s->velocity < 0.0f)
+                ? PROFILE_BRAKE_SLEW_DEG_S : PROFILE_SLEW_DEG_S;
+    }
     s->command += Profile_Clamp(change, -slew * dt, slew * dt);
     s->command = Profile_Clamp(s->command, gains->output_min, gains->output_max);
     s->previous_error = gains->last_error = error;

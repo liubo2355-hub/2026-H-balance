@@ -26,14 +26,14 @@
 /* PID 系数 (全局变量, 菜单可调) */
 float g_balance_kp = 0.10f;
 float g_balance_ki = 0.035f;
-float g_balance_kd = 0.12f;
+float g_balance_kd = 0.07f;
 float g_balance_kff = 0.0f;
 float g_balance_kff2 = 0.0f;
 
 // Independent TASK 1 tuning parameters.
 float g_task1_kp = 0.10f;
 float g_task1_ki = 0.035f;
-float g_task1_kd = 0.12f;
+float g_task1_kd = 0.07f;
 float g_task1_kff = 0.0f;
 float g_task1_kff2 = 0.0f;
 
@@ -115,7 +115,7 @@ static Task1 s_task1;
 static Task2 s_task2;
 float g_task2_kp = 0.10f;
 float g_task2_ki = 0.035f;
-float g_task2_kd = 0.12f;
+float g_task2_kd = 0.07f;
 float g_task2_kff = 0.0f;
 float g_task2_kff2 = 0.0f;
 uint32_t g_auto_seq_phase0_ramp_ms = 3000U;
