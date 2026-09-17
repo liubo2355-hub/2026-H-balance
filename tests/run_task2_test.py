@@ -26,4 +26,4 @@ u.emu_start(entry | 1, 0x1fff0, count=5000000)
 assert u.reg_read(UC_ARM_REG_PC) == 0x1fff0, 'Test did not finish'
 result = u.reg_read(UC_ARM_REG_R0)
 assert result == 0, f'Task2 test failed at C line {result}'
-print('PASS: Task2 sequence, 500ms dwell, validity, speed, tolerance, completion beyond 6s, restart, wrap')
+print('PASS: Task2 immediate +/-55 turns, final zero dwell, validity, bounds, no timeout, restart, wrap')

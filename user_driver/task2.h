@@ -41,8 +41,21 @@ static inline void Task2_Update(Task2 *s, uint32_t now, uint32_t sample,
         isfinite(pos) && fabsf(pos) > 70.0f) {
         s->phase = 7U; s->timing = 0U; s->stable_ms = 0U; return;
     }
-    /* No overall deadline: elapsed_ms remains available for telemetry.
-     * Vision freshness, bounds and continuous settling checks still apply. */
+    /* Turn at the first fresh endpoint crossing, even during the ramp.
+     * Start the next trajectory at the measured position, not beyond it. */
+    if (s->phase <= 2U) {
+        s->timing = 0U; s->stable_ms = 0U;
+        if (!valid || !fresh || (uint32_t)(now - sample) > 100U ||
+            !isfinite(pos) || !isfinite(velocity)) return;
+        if ((s->phase == 1U && pos >= 55.0f) ||
+            (s->phase == 2U && pos <= -55.0f)) {
+            s->from = pos;
+            s->phase++;
+            s->ramp_start = now;
+        }
+        return;
+    }
+    /* No overall deadline. Only the final zero hold requires settling. */
     if (!valid || (uint32_t)(now - sample) > 100U ||
         (uint32_t)(now - s->ramp_start) < Task2_RampMs(s) ||
         !isfinite(pos) || !isfinite(velocity) ||
