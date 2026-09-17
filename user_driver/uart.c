@@ -68,11 +68,16 @@ static const struct { const char *name; size_t offset; uint8_t is_float; } s_fie
     {"data_age", offsetof(BalanceDebug, data_age), 0U},
     {"task_stable_ms", offsetof(BalanceDebug, task_stable_ms), 0U},
     {"task_elapsed_ms", offsetof(BalanceDebug, task_elapsed_ms), 0U},
+    {"tracking_error", offsetof(BalanceDebug, tracking_error), 1U},
+    {"tracking_max_error", offsetof(BalanceDebug, tracking_max_error), 1U},
+    {"tracking_target_velocity", offsetof(BalanceDebug, tracking_target_velocity), 1U},
+    {"tracking_samples", offsetof(BalanceDebug, tracking_samples), 0U},
+    {"tracking_violations", offsetof(BalanceDebug, tracking_violations), 0U},
 };
 
 void UART_SendVOFA(void)
 {
-    static char buffer[1024];
+    static char buffer[2048]; /* Includes TASK 3 error statistics. */
     static BalanceDebug sample;
     static uint16_t length, index, field;
     static uint8_t building;

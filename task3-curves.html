@@ -1,0 +1,26 @@
+<div id="task3-curves" class="card" style="max-width:900px;padding:16px">
+  <h3 style="margin:0 0 4px">TASK 3：目标位置 vs 实际位置</h3>
+  <p class="text-muted" style="margin:0 0 12px">截取日志中约 0.5 秒的数据（相对时间，单位：ms；位置单位：mm）</p>
+  <svg viewBox="0 0 860 470" role="img" aria-labelledby="curve-title curve-desc" style="width:100%;height:auto">
+    <title id="curve-title">TASK 3 目标位置与实际小球位置曲线</title>
+    <desc id="curve-desc">蓝线为正弦目标位置，橙线为视觉测得的实际小球位置。实际位置从负八毫米追到负六十六毫米，整体落后于目标。</desc>
+    <rect x="72" y="28" width="748" height="360" fill="none" stroke="#9ca3af"/>
+    <line x1="72" y1="225" x2="820" y2="225" stroke="#cbd5e1"/>
+    <line x1="72" y1="28" x2="72" y2="388" stroke="#334155"/>
+    <line x1="72" y1="388" x2="820" y2="388" stroke="#334155"/>
+    <g fill="#475569" font-size="13" text-anchor="middle">
+      <text x="72" y="410">0</text><text x="222" y="410">100</text><text x="372" y="410">200</text><text x="521" y="410">300</text><text x="671" y="410">400</text><text x="820" y="410">500</text>
+    </g>
+    <g fill="#475569" font-size="13" text-anchor="end">
+      <text x="64" y="34">0</text><text x="64" y="133">−30</text><text x="64" y="231">−60</text><text x="64" y="330">−90</text>
+    </g>
+    <text x="446" y="450" fill="#475569" font-size="14" text-anchor="middle">相对时间 (ms)</text>
+    <text x="17" y="210" fill="#475569" font-size="14" text-anchor="middle" transform="rotate(-90 17 210)">位置 (mm)</text>
+    <polyline points="72,143 222,179 372,212 521,239 671,274 820,306" fill="none" stroke="#2563eb" stroke-width="3"/>
+    <polyline points="72,251 222,297 372,347 521,317 671,280 820,252" fill="none" stroke="#ea580c" stroke-width="3"/>
+    <g fill="#2563eb"><circle cx="72" cy="143" r="4"/><circle cx="222" cy="179" r="4"/><circle cx="372" cy="212" r="4"/><circle cx="521" cy="239" r="4"/><circle cx="671" cy="274" r="4"/><circle cx="820" cy="306" r="4"/></g>
+    <g fill="#ea580c"><circle cx="72" cy="251" r="4"/><circle cx="222" cy="297" r="4"/><circle cx="372" cy="347" r="4"/><circle cx="521" cy="317" r="4"/><circle cx="671" cy="280" r="4"/><circle cx="820" cy="252" r="4"/></g>
+    <g font-size="14"><line x1="610" y1="22" x2="640" y2="22" stroke="#2563eb" stroke-width="3"/><text x="648" y="27" fill="#334155">目标 ball_target</text><line x1="735" y1="22" x2="765" y2="22" stroke="#ea580c" stroke-width="3"/><text x="773" y="27" fill="#334155">实际 ball_pos</text></g>
+  </svg>
+  <p style="margin:8px 0 0;color:#b45309">这段数据里实际曲线前半段明显落后；约 400 ms 后误差缩小，但还没包含 −80 mm 端点后的完整换向。</p>
+</div>

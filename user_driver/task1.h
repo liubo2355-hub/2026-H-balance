@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include <math.h>
 
+#define TASK1_ENDPOINT_ASSIST_DEG 1.5f
+#define TASK1_ENDPOINT_ASSIST_MAX_ERR_MM 15.0f
+#define TASK1_ENDPOINT_ASSIST_MIN_ERR_MM 8.0f
+#define TASK1_ENDPOINT_ASSIST_MAX_SPEED_MM_S 5.0f
+
 typedef struct {
     uint32_t ramp_start, stable_start, last_sample, stable_ms;
     float ramp_from;
@@ -25,6 +30,23 @@ static inline float Task1_Target(const Task1 *s, uint32_t now, uint32_t duration
     /* Smooth start/finish, exact endpoints; no overtravel bias. */
     t = t * t * (3.0f - 2.0f * t);
     return s->ramp_from + (end - s->ramp_from) * t;
+}
+
+/* Overcome static friction only near a TASK 1 endpoint. The assist is
+ * deliberately outside the shared profile controller so TASK 2/3 are not
+ * changed. Return controller-direction command (same sign as position error).
+ */
+static inline float Task1_EndAssist(const Task1 *s, float pos, float velocity)
+{
+    if (s->phase != 1U && s->phase != 2U) return 0.0f;
+    float end = s->phase == 1U ? 60.0f : -60.0f;
+    float error = end - pos;
+    float distance = fabsf(error);
+    if (distance < TASK1_ENDPOINT_ASSIST_MIN_ERR_MM ||
+        distance > TASK1_ENDPOINT_ASSIST_MAX_ERR_MM ||
+        !isfinite(velocity) || fabsf(velocity) > TASK1_ENDPOINT_ASSIST_MAX_SPEED_MM_S)
+        return 0.0f;
+    return error > 0.0f ? TASK1_ENDPOINT_ASSIST_DEG : -TASK1_ENDPOINT_ASSIST_DEG;
 }
 
 static inline void Task1_BreakStable(Task1 *s)

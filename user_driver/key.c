@@ -94,6 +94,11 @@ static const TuneParamDef s_task2_params[] = {
     {"Ki", PT_FLOAT, &g_task2_ki, 0.001f},
     {"Kv", PT_FLOAT, &g_task2_kd, 0.01f},
 };
+static const TuneParamDef s_task3_params[] = {
+    {"Kp", PT_FLOAT, &g_task3_kp, 0.01f},
+    {"Kv", PT_FLOAT, &g_task3_kv, 0.01f},
+    {"Ka", PT_FLOAT, &g_task3_ka, 0.001f},
+};
 static const struct {
     const char         *name;
     const TuneParamDef *params;
@@ -102,6 +107,7 @@ static const struct {
     {"Balance Profile", s_pid_params, 3},
     {"TASK 1",    s_seq_params, 5},
     {"TASK 2",    s_task2_params, 3},
+    {"TASK 3",    s_task3_params, 3},
 };
 #define TUNE_CATEGORY_COUNT ((int)(sizeof(s_tune_cats) / sizeof(s_tune_cats[0])))
 
@@ -149,8 +155,8 @@ static void _draw_line(int line, int is_cursor, const char *text)
  * ================================================================ */
 static void _draw_main_menu(void)
 {
-    const char *items[] = { "Set Target", "Ball Balance", "TASK 1", "TASK 2", "Tuning", "Show Data" };
-    int count = 6;
+    const char *items[] = { "Set Target", "Ball Balance", "TASK 1", "TASK 2", "TASK 3", "Tuning", "Show Data" };
+    int count = 7;
 
     /* 滚动: 光标在底部时偏移 */
     int scroll = (menu_cursor >= 3) ? (menu_cursor - 2) : 0;
@@ -272,7 +278,7 @@ static void _handle_tune_cat(void)
     if (KEY_UP())   { if (s_tune_cat > 0) { s_tune_cat--; draw_needed = 1; } }
     if (KEY_DOWN()) { if (s_tune_cat + 1 < TUNE_CATEGORY_COUNT) { s_tune_cat++; draw_needed = 1; } }
     if (KEY_OK())   { s_in_tuning = 2; s_tune_param = 0; draw_needed = 1; }
-    if (KEY_BACK()) { s_in_tuning = 0; menu_cursor = 4; draw_needed = 1; }
+    if (KEY_BACK()) { s_in_tuning = 0; menu_cursor = 5; draw_needed = 1; }
 }
 
 /* ---- 调参: 参数选择 ---- */
@@ -338,7 +344,7 @@ static void _handle_tune_adjust(void)
 static void _handle_main_menu(void)
 {
     if (KEY_UP())   { if (menu_cursor > 0) { menu_cursor--; draw_needed = 1; } }
-    if (KEY_DOWN()) { if (menu_cursor < 5) { menu_cursor++; draw_needed = 1; } }
+    if (KEY_DOWN()) { if (menu_cursor < 6) { menu_cursor++; draw_needed = 1; } }
     if (KEY_OK()) {
         switch (menu_cursor) {
         case 0: // Set Target
@@ -354,22 +360,32 @@ static void _handle_main_menu(void)
             draw_needed  = 1;
             break;
         case 3: // TASK 2
-            /* Refresh before starting the 6s clock: OLED masks interrupts. */
+            /* Refresh before starting control: OLED masks interrupts. */
             OLED_Clear();
             OLED_ShowString(0, 0, (u8 *)"TASK 2 running", 16);
             OLED_ShowString(0, 16, (u8 *)"+60 -> -60 -> O", 16);
-            OLED_ShowString(0, 32, (u8 *)"Limit: 6s", 16);
+            OLED_ShowString(0, 32, (u8 *)"No time limit", 16);
             OLED_ShowString(0, 48, (u8 *)"OK to Stop", 16);
             OLED_Refresh();
             Balance_StartTask2();
             draw_needed = 1;
             break;
-        case 4: // Tuning
+        case 4: // TASK 3
+            OLED_Clear();
+            OLED_ShowString(0, 0, (u8 *)"TASK 3 tracking", 16);
+            OLED_ShowString(0, 16, (u8 *)"+/-80mm T=4s", 16);
+            OLED_ShowString(0, 32, (u8 *)"Error: see VOFA", 16);
+            OLED_ShowString(0, 48, (u8 *)"OK to Stop", 16);
+            OLED_Refresh();
+            Balance_StartTask3();
+            draw_needed = 1;
+            break;
+        case 5: // Tuning
             s_in_tuning  = 1;
             s_tune_cat   = 0;
             draw_needed  = 1;
             break;
-        case 5: // Show Data
+        case 6: // Show Data
             s_show_data  = 1;
             draw_needed  = 1;
             s_data_draw_tick = 0;
@@ -430,7 +446,7 @@ void Menu_Run(void)
             draw_needed = 1;
         }
         /* Keep the SysTick timebase and vision RX running during TASK 2. */
-        if (!Balance_IsTask2Running() && draw_needed) {
+        if (!Balance_IsTask2Running() && !Balance_IsTask3Running() && draw_needed) {
             draw_needed = 0;
             _draw_balance_running();
         }

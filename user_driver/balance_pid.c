@@ -13,6 +13,7 @@
 #include "balance_profile.h"
 #include "task1.h"
 #include "task2.h"
+#include "task3.h"
 #include "motor.h"
 #include "encoder.h"
 #include "mspm0_k230_comm.h"
@@ -87,6 +88,7 @@ typedef enum {
     BAL_STATE_PID,          // PID 闭环控制 (含衰减前�?
     BAL_STATE_AUTO_SEQ,     // 自动序列: +50mm(5s) �?-50mm(稳定)
     BAL_STATE_TASK2 = 4,
+    BAL_STATE_TASK3 = 5,
 } BalanceState;
 
 /* 自动序列阶段 */
@@ -113,6 +115,11 @@ static uint32_t     s_last_motor_freq  = 0;  // 上次电机频率, 用于防卡
 /* 自动序列变量 */
 static Task1 s_task1;
 static Task2 s_task2;
+static Task3 s_task3;
+static float s_task3_ka;
+float g_task3_kp = 0.10f;
+float g_task3_kv = 0.07f;
+float g_task3_ka = TASK3_DEFAULT_KA;
 float g_task2_kp = 0.10f;
 float g_task2_ki = 0.035f;
 float g_task2_kd = 0.07f;
@@ -176,6 +183,11 @@ void Balance_Control(void)
         return;
     }
 
+    if (s_bal_state == BAL_STATE_TASK3 && s_task3.phase != TASK3_RUNNING) {
+        Balance_VisionStop();
+        return;
+    }
+
     float position = s_last_error;
     float velocity = s_last_velocity;
     uint8_t fresh = 0U;
@@ -209,10 +221,14 @@ void Balance_Control(void)
         Task2_Update(&s_task2, sys_tick_ms, sample_tick, position, velocity,
                      fresh, valid && age <= 100U);
         balance_pid.setpoint = Task2_Target(&s_task2, sys_tick_ms);
+    } else if (s_bal_state == BAL_STATE_TASK3) {
+        balance_pid.setpoint = Task3_Reference(sys_tick_ms - s_task3.start).position;
     } else {
         balance_pid.setpoint = g_ball_target_mm;
     }
-    if (!valid || age > (s_bal_state == BAL_STATE_TASK2 ? 100U : BALANCE_ERROR_TIMEOUT_MS)) {
+    if (!valid || age > ((s_bal_state == BAL_STATE_TASK2 || s_bal_state == BAL_STATE_TASK3)
+                         ? 100U : BALANCE_ERROR_TIMEOUT_MS)) {
+        if (s_bal_state == BAL_STATE_TASK3) Task3_Fault(&s_task3);
         Balance_VisionStop();
         return;
     }
@@ -221,16 +237,30 @@ void Balance_Control(void)
         s_last_velocity = velocity;
         float seed = BALANCE_DIRECTION_SIGN *
             (Encoder_GetAngle(ENCODER_AXIS_X) - BALANCE_NEUTRAL_ANGLE_DEG);
-        float output = Profile_Update(&s_profile, &balance_pid, position, sample_tick, seed);
+        float output;
+        if (s_bal_state == BAL_STATE_TASK3) {
+            output = Task3_Update(&s_task3, &balance_pid, position, sample_tick, seed, s_task3_ka);
+            if (s_task3.phase != TASK3_RUNNING) {
+                Balance_VisionStop();
+                return;
+            }
+        } else {
+            output = Profile_Update(&s_profile, &balance_pid, position, sample_tick, seed);
+            if (s_bal_state == BAL_STATE_AUTO_SEQ) {
+                output += Task1_EndAssist(&s_task1, position, velocity);
+                output = Profile_Clamp(output, balance_pid.output_min, balance_pid.output_max);
+            }
+        }
         s_target_angle = Balance_ClampTarget(BALANCE_NEUTRAL_ANGLE_DEG + BALANCE_DIRECTION_SIGN * output);
     }
     /* No new sample: hold the outer-loop command; continue actual angle
      * feedback below. Never re-integrate or differentiate an old position. */
-    if (!s_profile.initialized) {
+    if (!(s_bal_state == BAL_STATE_TASK3 ? s_task3.initialized : s_profile.initialized)) {
         Balance_VisionStop();
         return;
     }
     s_debug_valid = 1U;
+    if (s_bal_state == BAL_STATE_TASK3) s_debug_ff = s_task3.ff;
     if (balance_pid.raw_out > balance_pid.output_max || balance_pid.raw_out < balance_pid.output_min)
         s_debug_saturated |= 1U;
     s_debug_raw = s_target_angle;
@@ -334,6 +364,38 @@ void Balance_StartTask2(void)
     K230_Comm_SendStartBalance();
 }
 
+void Balance_StartTask3(void)
+{
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t now = sys_tick_ms;
+    uint8_t status = g_debug_vision_status;
+    int ready = g_ball_rx_seen && (uint32_t)(now - g_ball_rx_tick_ms) <= TASK3_VISION_AGE_MS &&
+        K230_DATA_VALID(status) && !(status & (K230_STATUS_PREDICTED | K230_STATUS_HELD)) &&
+        isfinite(g_ball_error_mm) && fabsf(g_ball_error_mm) <= 10.0f &&
+        isfinite(g_ball_velocity_mm_s) && fabsf(g_ball_velocity_mm_s) <= 10.0f;
+    s_last_error = g_ball_error_mm;
+    s_last_velocity = g_ball_velocity_mm_s;
+    if (mask == 0U) __enable_irq();
+    PID_Reset(&balance_pid);
+    Profile_Reset(&s_profile);
+    Task3_Start(&s_task3, now, ready);
+    s_bal_state = BAL_STATE_TASK3;
+    balance_pid.setpoint = 0.0f;
+    balance_pid.Kp = g_task3_kp;
+    balance_pid.Ki = 0.0f;
+    balance_pid.Kd = g_task3_kv;
+    g_task3_ka = Task3_LimitKa(g_task3_ka);
+    s_task3_ka = g_task3_ka;
+    s_target_angle = BALANCE_NEUTRAL_ANGLE_DEG;
+    s_go_home = s_car_start_flag = s_beep_count = 0;
+    s_timeout_count = 0U;
+    Motor_Stop(MOTOR_AXIS_X);
+    s_last_motor_dir = -1;
+    s_last_motor_freq = 0U;
+    K230_Comm_SendStartBalance();
+}
+
 void Balance_SetTarget(float mm)
 {
     if (mm >  120.0f) mm =  120.0f;
@@ -346,7 +408,7 @@ float Balance_GetBallTarget(void) { return g_ball_target_mm; }
 
 void Balance_Stop(void)
 {
-    if (s_bal_state == BAL_STATE_PID || s_bal_state == BAL_STATE_AUTO_SEQ || s_bal_state == BAL_STATE_TASK2) {
+    if (s_bal_state != BAL_STATE_IDLE) {
         K230_Comm_SendStopBalance();
     }
     s_bal_state       = BAL_STATE_IDLE;
@@ -360,13 +422,15 @@ void Balance_Stop(void)
 
 int Balance_IsTask2Running(void) { return s_bal_state == BAL_STATE_TASK2 && s_task2.phase <= 3U; }
 
+int Balance_IsTask3Running(void) { return s_bal_state == BAL_STATE_TASK3 && s_task3.phase == TASK3_RUNNING; }
+
 int Balance_IsActive(void)  { return (s_bal_state != BAL_STATE_IDLE); }
 int Balance_IsGoingHome(void) { return s_go_home; }
 
 int  Balance_IsWaitingCar(void)  { return 0; }  // 不再有等待状�? 保持兼容
 int  Balance_IsPreAction(void) { return 0; } /* Legacy API: profile has no pre-action. */
 int  Balance_IsPidRunning(void)  { return (s_bal_state == BAL_STATE_PID); }
-int  Balance_IsAutoSeq(void)     { return (s_bal_state == BAL_STATE_AUTO_SEQ || s_bal_state == BAL_STATE_TASK2); }
+int  Balance_IsAutoSeq(void)     { return (s_bal_state == BAL_STATE_AUTO_SEQ || s_bal_state == BAL_STATE_TASK2 || s_bal_state == BAL_STATE_TASK3); }
 
 const char *Balance_GetStateStr(void)
 {
@@ -375,6 +439,7 @@ const char *Balance_GetStateStr(void)
     case BAL_STATE_PID:         return "Profile Control";
     case BAL_STATE_AUTO_SEQ:    return "TASK 1";
     case BAL_STATE_TASK2:       return "TASK 2";
+    case BAL_STATE_TASK3:       return "TASK 3";
     default:                    return "Idle";
     }
 }
@@ -382,6 +447,11 @@ const char *Balance_GetStateStr(void)
 /** 获取自动序列当前阶段字符�?(�?OLED 显示) */
 const char *Balance_GetAutoSeqPhaseStr(void)
 {
+    if (s_bal_state == BAL_STATE_TASK3) {
+        if (s_task3.phase == TASK3_RUNNING) return "Sine +/-80mm 4s";
+        if (s_task3.phase == TASK3_VISION_LOST) return "Vision lost; retry";
+        return "Place at O; retry";
+    }
     if (s_bal_state == BAL_STATE_TASK2) {
         switch (s_task2.phase) {
         case 1U: return "Task2: +60mm";
@@ -478,9 +548,11 @@ void Balance_CaptureDebug(uint32_t now, uint32_t dt)
     s_debug.mode = s_debug.active ? (uint32_t)s_bal_state : (s_go_home ? 3U : 0U);
     s_debug.task_stable_ms = s_bal_state == BAL_STATE_TASK2 ? s_task2.stable_ms :
         (s_bal_state == BAL_STATE_AUTO_SEQ ? s_task1.stable_ms : 0U);
-    s_debug.task_elapsed_ms = s_bal_state == BAL_STATE_TASK2 ? s_task2.elapsed_ms : 0U;
+    s_debug.task_elapsed_ms = s_bal_state == BAL_STATE_TASK2 ? s_task2.elapsed_ms :
+        (s_bal_state == BAL_STATE_TASK3 ? s_task3.elapsed_ms : 0U);
     s_debug.phase = s_bal_state == BAL_STATE_TASK2 ? s_task2.phase :
-        (s_bal_state == BAL_STATE_AUTO_SEQ ? s_task1.phase : 0U);
+        (s_bal_state == BAL_STATE_AUTO_SEQ ? s_task1.phase :
+         (s_bal_state == BAL_STATE_TASK3 ? s_task3.phase : 0U));
     s_debug.angle = Balance_GetCurrentAngle();
     s_debug.target_angle = s_debug.active ? s_target_angle : BALANCE_NEUTRAL_ANGLE_DEG;
     s_debug.angle_err = s_debug.target_angle - s_debug.angle;
@@ -488,7 +560,7 @@ void Balance_CaptureDebug(uint32_t now, uint32_t dt)
     while (s_debug.angle_err < -180.0f) s_debug.angle_err += 360.0f;
     s_debug.ball_pos = s_last_error;
     s_debug.ball_vel = s_last_velocity;
-    s_debug.ball_target = g_ball_target_mm;
+    s_debug.ball_target = s_bal_state == BAL_STATE_TASK3 ? balance_pid.setpoint : g_ball_target_mm;
     s_debug.ctrl_target = balance_pid.setpoint;
     s_debug.pid_valid = s_debug.active && s_debug_valid;
     s_debug.new_data = s_debug.active && s_debug_fresh;
@@ -518,6 +590,21 @@ void Balance_CaptureDebug(uint32_t now, uint32_t dt)
     s_debug.motor_busy = Motor_IsBusy(MOTOR_AXIS_X);
     s_debug.motor_dir = Motor_GetDirection(MOTOR_AXIS_X);
     s_debug.motor_freq = Motor_GetFrequency(MOTOR_AXIS_X);
+    s_debug.tracking_error = s_debug.tracking_max_error = s_debug.tracking_target_velocity = 0.0f;
+    s_debug.tracking_samples = s_debug.tracking_violations = 0U;
+    if (s_bal_state == BAL_STATE_TASK3) {
+        s_debug.tracking_error = s_task3.error;
+        s_debug.tracking_max_error = s_task3.max_error;
+        s_debug.tracking_target_velocity = s_task3.reference.velocity;
+        s_debug.tracking_samples = s_task3.samples;
+        s_debug.tracking_violations = s_task3.violations;
+        s_debug.profile_velocity = s_task3.velocity;
+        s_debug.profile_reference = s_task3.reference.velocity;
+        s_debug.stopping_distance = 0.0f;
+        s_debug.braking = s_debug.settled = 0U;
+        s_debug.kff_used = s_task3_ka;
+        s_debug.rx_timeout = s_timeout_count > TASK3_VISION_AGE_MS / CL_CTRL_PERIOD_MS;
+    }
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
     uint32_t tick = g_ball_rx_tick_ms;

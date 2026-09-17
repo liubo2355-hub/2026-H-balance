@@ -29,6 +29,8 @@ typedef struct {
     uint32_t stuck_active, stuck_elapsed_ms;
     uint32_t task_stable_ms, task_elapsed_ms;
     float stuck_range_mm;
+    float tracking_error, tracking_max_error, tracking_target_velocity;
+    uint32_t tracking_samples, tracking_violations;
 } BalanceDebug;
 void Balance_CaptureDebug(uint32_t now, uint32_t dt);
 const BalanceDebug *Balance_GetDebug(void);
@@ -62,6 +64,8 @@ void Balance_Control(void);
 void Balance_Start(void);
 void Balance_StartAutoSeq(void);    // TASK 1: +60 mm / -60 mm, each stable for 4 s
 void Balance_StartTask2(void);
+void Balance_StartTask3(void);
+int Balance_IsTask3Running(void);
 int Balance_IsTask2Running(void);
 void Balance_Stop(void);
 int  Balance_IsActive(void);
@@ -84,6 +88,7 @@ extern float g_task1_kd;
 extern float g_task1_kff;
 extern float g_task1_kff2;
 extern float g_task2_kp, g_task2_ki, g_task2_kd, g_task2_kff, g_task2_kff2;
+extern float g_task3_kp, g_task3_kv, g_task3_ka;
 
 /** 预动作参数 (菜单可调) */
 extern float    g_pre_action_angle_deg;   // 预动作抬升角度 a
