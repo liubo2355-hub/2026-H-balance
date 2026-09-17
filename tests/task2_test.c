@@ -43,9 +43,15 @@ int task_test(void)
     sample(&s, 1900, 60, 0);
     CHECK(s.stable_ms == 0); /* Missing frames cannot count as dwell. */
     sample(&s, 6020, 60, 0);
-    CHECK(s.phase == 5 && s.stable_ms == 0);
+    CHECK(s.phase == 1 && s.stable_ms == 0 && s.elapsed_ms == 6020);
     sample(&s, 7000, -60, 0);
-    CHECK(s.phase == 5);
+    CHECK(s.phase == 1 && !s.timing);
+    for (uint32_t t = 10000; t <= 10500; t += 100) sample(&s, t, 60, 0);
+    CHECK(s.phase == 2 && s.elapsed_ms == 10500);
+    for (uint32_t t = 20000; t <= 20500; t += 100) sample(&s, t, -60, 0);
+    CHECK(s.phase == 3 && s.elapsed_ms == 20500);
+    for (uint32_t t = 30000; t <= 30500; t += 100) sample(&s, t, 0, 0);
+    CHECK(s.phase == 4 && s.elapsed_ms == 30500 && s.stable_ms == 500);
 
     Task2_Start(&s, 0, 1);
     sample(&s, 100, 70.0f, 0);

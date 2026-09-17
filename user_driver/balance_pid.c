@@ -135,7 +135,6 @@ void Balance_Init(void)
     balance_pid.integral_limit = 300.0f;
     balance_pid.integral_sep   = 10.0f;
 
-
     g_ball_error_mm     = 0.0f;
     g_ball_velocity_mm_s = 0.0f;
     g_ball_data_valid   = 0;

@@ -41,9 +41,8 @@ static inline void Task2_Update(Task2 *s, uint32_t now, uint32_t sample,
         isfinite(pos) && fabsf(pos) > 70.0f) {
         s->phase = 7U; s->timing = 0U; s->stable_ms = 0U; return;
     }
-    if (s->elapsed_ms > 6000U) {
-        s->phase = 5U; s->timing = 0U; s->stable_ms = 0U; return;
-    }
+    /* No overall deadline: elapsed_ms remains available for telemetry.
+     * Vision freshness, bounds and continuous settling checks still apply. */
     if (!valid || (uint32_t)(now - sample) > 100U ||
         (uint32_t)(now - s->ramp_start) < Task2_RampMs(s) ||
         !isfinite(pos) || !isfinite(velocity) ||
