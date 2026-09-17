@@ -9,7 +9,9 @@
 #define TASK3_ERROR_LIMIT_MM 15.0f
 #define TASK3_SLEW_DEG_S 70.0f
 #define TASK3_VISION_AGE_MS 100U
-#define TASK3_PHASE_LEAD_MS 100U /* Reduced after 180 ms over-led the negative half-cycle. */
+#define TASK3_PHASE_LEAD_MS 120U /* Small increase after residual reversal lag at 100 ms. */
+#define TASK3_POSITIVE_DIR_SCALE 1.20f /* Positive ball direction was low in amplitude. */
+#define TASK3_NEGATIVE_DIR_SCALE 0.75f /* Negative ball direction was over-amplified. */
 #define TASK3_DEFAULT_KA 0.012f /* Bounded trial value, not a measured plant inverse. */
 #define TASK3_MAX_KA 0.020f     /* <=5.93 motor degrees after the 1.5 gain. */
 
@@ -31,6 +33,14 @@ static inline float Task3_Clamp(float x, float lo, float hi)
 static inline float Task3_LimitKa(float ka)
 {
     return isfinite(ka) ? Task3_Clamp(ka, 0.0f, TASK3_MAX_KA) : 0.0f;
+}
+
+static inline float Task3_DirectionalScale(float command)
+{
+    /* BALANCE_DIRECTION_SIGN maps negative controller command to positive
+     * ball travel on this mechanism. */
+    return command < 0.0f ? command * TASK3_POSITIVE_DIR_SCALE
+                          : command * TASK3_NEGATIVE_DIR_SCALE;
 }
 
 /* Match each measurement against the reference at its UART receive time.
@@ -109,7 +119,7 @@ static inline float Task3_Update(Task3 *s, PID_TypeDef *g, float measured,
     g->d_out = g->Kd * (s->control_reference.velocity - s->velocity);
     g->i_out = 0.0f;
     s->ff = Task3_LimitKa(ka) * s->control_reference.acceleration;
-    g->raw_out = 1.5f * (g->p_out + g->d_out + s->ff);
+    g->raw_out = Task3_DirectionalScale(1.5f * (g->p_out + g->d_out + s->ff));
     float target = Task3_Clamp(g->raw_out, g->output_min, g->output_max);
     s->command += Task3_Clamp(target - s->command,
                               -TASK3_SLEW_DEG_S * dt, TASK3_SLEW_DEG_S * dt);

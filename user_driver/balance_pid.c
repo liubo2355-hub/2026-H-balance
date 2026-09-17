@@ -464,7 +464,7 @@ const char *Balance_GetAutoSeqPhaseStr(void)
         }
     }
     switch (s_task1.phase) {
-    case 1U: return "Task1: +60mm";
+    case 1U: return "Task1: +65mm";
     case 2U: return "Task1: -60mm";
     case 3U: return "Task1: DONE";
     default: return "Task1: idle";

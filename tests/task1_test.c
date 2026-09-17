@@ -5,11 +5,11 @@ int task_test(void)
     Task1 s;
     Task1_Start(&s, 0);
     CHECK(Task1_Target(&s, 0, 3000) == 0.0f);
-    CHECK(Task1_Target(&s, 1500, 3000) == 30.0f);
-    CHECK(Task1_Target(&s, 3000, 3000) == 60.0f);
+    CHECK(Task1_Target(&s, 1500, 3000) == 32.5f);
+    CHECK(Task1_Target(&s, 3000, 3000) == 65.0f);
     Task1_Update(&s, 1000, 1000, 60, 1, 1, 3000);
     CHECK(s.stable_ms == 0 && !s.timing);
-    for (uint32_t t=3000; t<=6000; t+=20) Task1_Update(&s,t,t,52,1,1,3000);
+    for (uint32_t t=3000; t<=6000; t+=20) Task1_Update(&s,t,t,57,1,1,3000);
     CHECK(s.phase == 1 && s.stable_ms == 3000);
     Task1_Update(&s,6020,6020,51,1,1,3000);
     CHECK(s.stable_ms == 0 && !s.timing);
