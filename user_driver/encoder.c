@@ -3,21 +3,20 @@
  * @date      2026-08-01
  */
 
-
 /**
   ******************************************************************************
   * @file    encoder.c
-  * @brief   TIMG8Ӳ��QEI��TIMG12 PWM��ϲ�������
+  * @brief   TIMG8 硬件 QEI + TIMG12 PWM 组合捕获实现
   ******************************************************************************
-  * QEI������Ϊ16λ����ģ��ÿ5ms��ȡһ�β���int16_t��ֵ��չ��int32_t��Ȧ������
-  * PWM�жϼ�¼�������������ں��������½��ĸߵ�ƽʱ�䣬�ٰ�MT6816��ʽ����Ƕȡ�
+  * QEI 硬件为 16 位计数；每 5 ms 采样一次，用 int16_t 差值扩展为 int32_t 多圈计数。
+  * PWM 中断记录上升沿周期与下降沿高电平时间，再按 MT6816 公式换算绝对角度。
   ******************************************************************************
   */
 #include "encoder.h"
 #include "demo_config.h"
 #include "ti_msp_dl_config.h"
 
-/* ����ʹ��SysConfig���ɵ�ʵ������������֧����Ϊȱ�����ɺ�ʱ�ļ��ݺ󱸡� */
+/* 优先使用 SysConfig 生成的实例宏；下列回退宏供缺省生成时编译。 */
 #ifdef QEI_0_INST
 #define ENCODER_QEI_INST QEI_0_INST
 #else
@@ -30,11 +29,11 @@
 #define ENCODER_PWM_IRQN       ENCODER_PWM_INST_INT_IRQN
 #else
 #define ENCODER_PWM_TIMER      TIMG12
-#define ENCODER_PWM_LOAD       3999999U /* 50 ms at 80 MHz */
+#define ENCODER_PWM_LOAD       3999999U /* 80 MHz 下约 50 ms 装载值 */
 #define ENCODER_PWM_IRQN       TIMG12_INT_IRQn
 #endif
 
-/* ����100msû����ЧPWM���أ����ж�������PWM�źŶ�ʧ�� */
+/* 超过 100 ms 无有效 PWM 捕获，则判定 PWM 信号丢失。 */
 /* Z 信号中断备用定义（SysConfig 未启用中断时使用）*/
 #ifndef ENCODER_Z_INT_IRQN
 #define ENCODER_Z_INT_IRQN      GPIOA_INT_IRQn
@@ -45,7 +44,7 @@
 
 #define ENCODER_PWM_TIMEOUT_MS 100U
 
-/* A/B����λ��״̬��Ӳ��16λ���������ڲ�����չΪ����32λ��Ȧ������ */
+/* A/B 相对位置状态：硬件 16 位计数在软件中扩展为有符号 32 位多圈计数。 */
 typedef struct {
     volatile int32_t accumulated;
     int32_t zero;
@@ -56,7 +55,7 @@ typedef struct {
 } EncoderState_t;
 
 static EncoderState_t s_encoder;
-/* PWM����״̬��TIMG12�ж�д�롢��ѭ����ȡ���������Ϊvolatile�� */
+/* PWM 捕获状态：TIMG12 中断写入、主循环读取，相关变量为 volatile。 */
 static volatile uint32_t s_pwm_last_rise;
 static volatile uint32_t s_pwm_period;
 static volatile uint32_t s_pwm_high;
@@ -64,7 +63,7 @@ static volatile uint32_t s_pwm_age_ms;
 static volatile uint8_t s_pwm_have_rise;
 static volatile uint8_t s_pwm_valid;
 
-/* ��QEI��ʼ��������Keil������empty.syscfg����QEI_0���ã���������ᱻ�õ��� */
+/* 无 SysConfig QEI_0 时的软件初始化回退。 */
 static void Encoder_InitQEIWithoutGeneratedConfig(void)
 {
 #ifndef QEI_0_INST
@@ -78,9 +77,9 @@ static void Encoder_InitQEIWithoutGeneratedConfig(void)
     DL_TimerG_reset(ENCODER_QEI_INST);
     DL_Common_delayCycles(POWER_STARTUP_DELAY);
     DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM2,
-        IOMUX_PINCM2_PF_TIMG8_CCP0); /* PA1 = encoder A */
+        IOMUX_PINCM2_PF_TIMG8_CCP0); /* PA1 = 编码器 A */
     DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM1,
-        IOMUX_PINCM1_PF_TIMG8_CCP1); /* PA0 = encoder B */
+        IOMUX_PINCM1_PF_TIMG8_CCP1); /* PA0 = 编码器 B */
     DL_TimerG_setClockConfig(ENCODER_QEI_INST, &clock_config);
     DL_TimerG_configQEI(ENCODER_QEI_INST, DL_TIMER_QEI_MODE_2_INPUT,
         DL_TIMER_CC_INPUT_INV_NOINVERT, DL_TIMER_CC_0_INDEX);
@@ -93,7 +92,7 @@ static void Encoder_InitQEIWithoutGeneratedConfig(void)
 #endif
 }
 
-/* ��PWM�����ʼ��������������empty.syscfg����ENCODER_PWM���á� */
+/* 无 SysConfig ENCODER_PWM 时的 PWM 捕获初始化回退。 */
 static void Encoder_InitPwmWithoutGeneratedConfig(void)
 {
 #ifndef ENCODER_PWM_INST
@@ -114,7 +113,7 @@ static void Encoder_InitPwmWithoutGeneratedConfig(void)
     DL_TimerG_reset(ENCODER_PWM_TIMER);
     DL_Common_delayCycles(POWER_STARTUP_DELAY);
     DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM48,
-        IOMUX_PINCM48_PF_TIMG12_CCP0); /* PB20 = encoder PWM */
+        IOMUX_PINCM48_PF_TIMG12_CCP0); /* PB20 = 编码器 PWM */
     DL_TimerG_setClockConfig(ENCODER_PWM_TIMER, &clock_config);
     DL_TimerG_initCaptureCombinedMode(ENCODER_PWM_TIMER, &capture_config);
     DL_TimerG_enableInterrupt(ENCODER_PWM_TIMER,
@@ -125,14 +124,14 @@ static void Encoder_InitPwmWithoutGeneratedConfig(void)
     NVIC_EnableIRQ(ENCODER_PWM_IRQN);
 }
 
-/* TIMG���¼�����������������ʱ�̵ļ��ʱͬʱ�������������ơ� */
+/* TIMG 向下计数捕获：计算两次捕获时刻之间的经过计数。 */
 static uint32_t Encoder_PwmElapsed(uint32_t older, uint32_t newer)
 {
     if (older >= newer) return older - newer;
     return older + (ENCODER_PWM_LOAD + 1U - newer);
 }
 
-/* ��ȡQEI��ǰ�߼����򣬲�Ӧ��ENCODER_AXIS_X_SIGN���ֶ�����������һ�¡� */
+/* 读取 QEI 当前逻辑方向，并应用 ENCODER_AXIS_X_SIGN。 */
 static int8_t Encoder_GetDirectionSign(void)
 {
     uint8_t counting_down =
@@ -143,7 +142,7 @@ static int8_t Encoder_GetDirectionSign(void)
     return (counting_down != 0U) ? -1 : 1;
 }
 
-/* ��Z�ж�ʱ��ȡ���ӽ�����ʱ�̵�A/Bλ�ã����ȴ���һ��5ms���ڲ����� */
+/* 在 Z 中断时取接近边沿时刻的 A/B 位置，不等待下一个 5 ms 采样。 */
 static int32_t Encoder_GetCountAtCurrentEdge(void)
 {
     uint16_t now = (uint16_t)DL_TimerG_getTimerCount(ENCODER_QEI_INST);
@@ -153,7 +152,7 @@ static int32_t Encoder_GetCountAtCurrentEdge(void)
 #endif
     return s_encoder.accumulated + (int32_t)delta - s_encoder.zero;
 }
-/* �������״̬���ϵ統ǰλ����ΪA/B�ۼƼ�������㡣 */
+/* 清零软件状态，并把上电当前位置记为 A/B 累计计数零点。 */
 void Encoder_Init(void)
 {
     s_pwm_last_rise = 0U;
@@ -180,9 +179,9 @@ void Encoder_Init(void)
 }
 
 /**
-  * 5ms���ڲ���QEI��
-  * ��16λ�޷��Ų�ֵǿ��ת��Ϊint16_t�����ڵ�����λ��С��32768����ʱ
-  * �Զ�����0��65535֮�����������ƣ����ۼӳ�32λ��Ȧλ�á�
+  * 5 ms 周期采样 QEI：
+  * 将 16 位无符号差值强制转为 int16_t，在相邻采样位移小于 32768 计数时
+  * 自动处理 0↔65535 回绕，并累加成 32 位多圈位置。
   */
 void Encoder_Tick(uint32_t elapsed_ms)
 {
@@ -210,7 +209,7 @@ float Encoder_GetAngle(EncoderAxis_t axis)
     return (float)Encoder_GetCount(axis) * 360.0f / ENCODER_COUNTS_PER_REV;
 }
 
-/* �ٶ�=��������/ÿȦ����*360��/����ʱ�䡣 */
+/* 速度 = 计数增量 / 每圈计数 * 360° / 采样时间。 */
 float Encoder_CalcSpeedDps(EncoderAxis_t axis, uint32_t period_ms)
 {
     int32_t now, delta;
@@ -222,7 +221,7 @@ float Encoder_CalcSpeedDps(EncoderAxis_t axis, uint32_t period_ms)
            ((float)ENCODER_COUNTS_PER_REV * (float)period_ms);
 }
 
-/* ��������ֻ�޸����ƫ�ƣ���ǿ�Ƹ�дӲ��QEI�������� */
+/* 置零只改软件偏置，不强制改写硬件 QEI 计数器。 */
 void Encoder_SetZero(EncoderAxis_t axis)
 {
     if (axis != ENCODER_AXIS_X) return;
@@ -232,10 +231,10 @@ void Encoder_SetZero(EncoderAxis_t axis)
     s_encoder.count_at_z = 0;
 }
 
-/* ��������ֻ�޸����ƫ�ƣ���ǿ�Ƹ�дӲ��QEI�������� */
+/* 置零只改软件偏置，不强制改写硬件 QEI 计数器。 */
 void Encoder_SetZeroAll(void) { Encoder_SetZero(ENCODER_AXIS_X); }
 
-/* ��ȡ����Z�������ۼƵ��з��ž�Ȧ���� */
+/* 读取物理 Z 脉冲累计的有符号净圈数。 */
 int32_t Encoder_GetZCount(EncoderAxis_t axis)
 {
     return (axis == ENCODER_AXIS_X) ? s_encoder.z_count : 0;
@@ -247,8 +246,8 @@ int32_t Encoder_GetCountAtLastZ(EncoderAxis_t axis)
 }
 
 /**
-  * PWMռ�ձ�ת���ԽǶȡ�
-  * �ο�MS42CG/MT6816��ʽ��λ����=duty*4115-1����ӳ�䵽0~360�ȡ�
+  * PWM 占空比转绝对角度。
+  * 参考 MS42CG/MT6816 公式：位置码 = duty*4115-1，再映射到 0~360°。
   */
 uint8_t Encoder_GetPwmAngle(EncoderAxis_t axis, float *angle_deg)
 {
@@ -269,8 +268,8 @@ uint8_t Encoder_GetPwmAngle(EncoderAxis_t axis, float *angle_deg)
 }
 
 /**
-  * PWM���벶���жϣ�CC1��¼�����ز��������ڣ�CC0��¼�½��ز�����ߵ�ƽ��
-  * ֻ��0<�ߵ�ƽ<����ʱ�ŷ�����Ч���ݲ�ˢ�³�ʱ��ʱ����
+  * PWM 输入捕获中断：CC1 记上升沿并算周期，CC0 记下降沿并算高电平。
+  * 仅当 0 < 高电平 < 周期 时才视为有效数据并刷新超时计时。
   */
 void TIMG12_IRQHandler(void)
 {
@@ -300,8 +299,8 @@ void TIMG12_IRQHandler(void)
     } while ((uint32_t)pending != 0U);
 }
 /**
-  * ������Z�������жϡ�
-  * Z�źű����������򣬱���ͬʱ��ȡӲ��QEI���򣬲��ܵõ��з��ž�Ȧ����
+  * 编码器 Z 相上升沿中断。
+  * Z 信号本身无方向，必须同时读取硬件 QEI 方向，才能得到有符号净圈数。
   */
 void GROUP0_IRQHandler(void)
 {

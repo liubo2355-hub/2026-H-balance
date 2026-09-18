@@ -360,7 +360,7 @@ static void _handle_main_menu(void)
             draw_needed  = 1;
             break;
         case 3: // TASK 2
-            /* Refresh before starting control: OLED masks interrupts. */
+            /* 启动控制前先刷新屏幕：OLED 驱动会关中断。 */
             OLED_Clear();
             OLED_ShowString(0, 0, (u8 *)"TASK 2 running", 16);
             OLED_ShowString(0, 16, (u8 *)"+60 -> -60 -> O", 16);
@@ -445,7 +445,7 @@ void Menu_Run(void)
             last_task_phase = task_phase;
             draw_needed = 1;
         }
-        /* Keep the SysTick timebase and vision RX running during TASK 2. */
+        /* TASK 2 运行中不刷 OLED，保证 SysTick 与视觉收包不被关中断打断。 */
         if (!Balance_IsTask2Running() && !Balance_IsTask3Running() && draw_needed) {
             draw_needed = 0;
             _draw_balance_running();

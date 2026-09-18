@@ -7,11 +7,11 @@
 /**
   ******************************************************************************
   * @file    encoder.h
-  * @brief   MS42CG���������A/B����������ZȦ����PWM���ԽǶȽӿ�
+  * @brief   MS42CG单轴编码器A/B增量计数、Z圈数和PWM绝对角度接口
   ******************************************************************************
-  * A=PA1/TIMG8_CCP0��B=PA0/TIMG8_CCP1����TIMG8Ӳ��QEI�ı�Ƶ������
-  * PWM=PB20/TIMG12_CCP0������ϲ���ͬʱ�������ں͸ߵ�ƽʱ�䡣
-  * Z=PA25/GPIO�������жϣ�ÿ�ξ�����е��׼��ʱ��QEI�����ۼ��з���Ȧ����
+  * A=PA1/TIMG8_CCP0，B=PA0/TIMG8_CCP1，由TIMG8硬件QEI四倍频计数；
+  * PWM=PB20/TIMG12_CCP0，由组合捕获同时测量周期和高电平时间。
+  * Z=PA25/GPIO上升沿中断，每次经过机械基准点时按QEI方向累计有符号圈数。
   ******************************************************************************
   */
 #ifndef ENCODER_H
@@ -21,22 +21,22 @@
 
 typedef enum { ENCODER_AXIS_X = 0 } EncoderAxis_t;
 
-/* ��ʼ��QEI��PWM����������ۼ�״̬�� */
+/* 初始化QEI、PWM捕获和软件累计状态。 */
 void Encoder_Init(void);
-/* �̶����ڵ��ã���չ16λQEI��������ά��PWM�źų�ʱ�� */
+/* 固定周期调用：扩展16位QEI计数器并维护PWM信号超时。 */
 void Encoder_Tick(uint32_t elapsed_ms);
-/* ��ȡ����������Ķ�Ȧ�з��ż����� */
+/* 读取相对软件零点的多圈有符号计数。 */
 int32_t Encoder_GetCount(EncoderAxis_t axis);
 float Encoder_GetAngle(EncoderAxis_t axis);
-/* �������ε��ü�ļ����������ٶȣ���λΪ��/�롣 */
+/* 根据两次调用间的计数差计算角速度，单位为度/秒。 */
 float Encoder_CalcSpeedDps(EncoderAxis_t axis, uint32_t period_ms);
 void Encoder_SetZero(EncoderAxis_t axis);
 void Encoder_SetZeroAll(void);
-/* ��ȡ����Z�����ۼƵ��з��ž�Ȧ����������+1��������-1�� */
+/* 读取物理Z脉冲累计的有符号净圈数：正方向+1，反方向-1。 */
 int32_t Encoder_GetZCount(EncoderAxis_t axis);
-/* ��ȡ���һ��Z������ʱ��A/B��Լ��������ڼ��ÿȦ�Ƿ�ӽ�4000������ */
+/* 读取最近一次Z上升沿时的A/B相对计数，用于检查每圈是否接近4000计数。 */
 int32_t Encoder_GetCountAtLastZ(EncoderAxis_t axis);
-/* ��ȡ0~360��PWM���ԽǶȣ�����0��ʾδ���ߡ���ʱ�򲶻�������Ч�� */
+/* 读取0~360度PWM绝对角度；返回0表示未接线、超时或捕获数据无效。 */
 uint8_t Encoder_GetPwmAngle(EncoderAxis_t axis, float *angle_deg);
 
 #endif

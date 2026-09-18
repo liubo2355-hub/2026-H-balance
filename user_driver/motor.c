@@ -7,28 +7,28 @@
 /**
   ******************************************************************************
   * @file    motor.c
-  * @brief   »ùÓÚTIMA1Ó²¼şPWMµÄD36A STEPÂö³å·¢ÉúÆ÷
+  * @brief   åŸºäºTIMA1ç¡¬ä»¶PWMçš„D36A STEPè„‰å†²å‘ç”Ÿå™¨
   ******************************************************************************
-  * Ó²¼şPWM±£Ö¤Âö³åÖÜÆÚÎÈ¶¨£»¶¨²½Ä£Ê½ÔÚÃ¿¸öPWMÖÜÆÚÖĞ¶ÏÀïµİ¼õÊ£Óà²½Êı£¬
-  * ¹éÁãºóÁ¢¼´¹Ø±Õ¶¨Ê±Æ÷²¢Ç¿ÖÆSTEPÎªµÍ£¬±ÜÃâÍ£Ö¹Î»ÖÃ¶à³öÃ«´ÌÂö³å¡£
+  * ç¡¬ä»¶PWMä¿è¯è„‰å†²å‘¨æœŸç¨³å®šï¼›å®šæ­¥æ¨¡å¼åœ¨æ¯ä¸ªPWMå‘¨æœŸä¸­æ–­é‡Œé€’å‡å‰©ä½™æ­¥æ•°ï¼Œ
+  * å½’é›¶åç«‹å³å…³é—­å®šæ—¶å™¨å¹¶å¼ºåˆ¶STEPä¸ºä½ï¼Œé¿å…åœæ­¢ä½ç½®å¤šå‡ºæ¯›åˆºè„‰å†²ã€‚
   ******************************************************************************
   */
 #include "motor.h"
 
-/* ÖĞ¶ÏºÍÖ÷Ñ­»·¹²ÏíµÄµ¥ÖáÔËĞĞ×´Ì¬£¬±ØĞëÊ¹ÓÃvolatile¡£ */
+/* ä¸­æ–­å’Œä¸»å¾ªç¯å…±äº«çš„å•è½´è¿è¡ŒçŠ¶æ€ï¼Œå¿…é¡»ä½¿ç”¨volatileã€‚ */
 static volatile uint32_t s_remaining_steps;
 static volatile uint8_t s_busy;
 static volatile uint8_t s_continuous;
 static volatile uint8_t s_direction;
 
-/* ½ûÖ¹PWMÊä³öÊ±Ç¿ÖÆSTEP±£³ÖµÍµçÆ½£¬±ÜÃâÇı¶¯Æ÷ÎóÊ¶±ğ±ßÑØ¡£ */
+/* ç¦æ­¢PWMè¾“å‡ºæ—¶å¼ºåˆ¶STEPä¿æŒä½ç”µå¹³ï¼Œé¿å…é©±åŠ¨å™¨è¯¯è¯†åˆ«è¾¹æ²¿ã€‚ */
 static void Motor_ForceLow(void)
 {
     DL_TimerA_setCCPOutputDisabled(MOTOR_STEP_TIMER,
         DL_TIMER_CCP_DIS_OUT_LOW, DL_TIMER_CCP_DIS_OUT_LOW);
 }
 
-/* »Ö¸´CCPÍ¨µÀÓÉ¶¨Ê±Æ÷Êä³ö¿ØÖÆ¡£ */
+/* æ¢å¤CCPé€šé“ç”±å®šæ—¶å™¨è¾“å‡ºæ§åˆ¶ã€‚ */
 static void Motor_UsePWM(void)
 {
     DL_TimerA_setCCPOutputDisabled(MOTOR_STEP_TIMER,
@@ -36,8 +36,8 @@ static void Motor_UsePWM(void)
 }
 
 /*
- * Í£Ö¹µ×²ã¶¯×÷¡£µ÷ÓÃÕßĞèÒª±£Ö¤Ô­×ÓĞÔ£»ÖĞ¶ÏÄÚ²¿¿ÉÖ±½Óµ÷ÓÃ£¬
- * Ö÷Ñ­»·µ÷ÓÃÊ±ÓÉÍâ²ãÁÙ½çÇø·ÀÖ¹ºÍ¼Æ²½ÖĞ¶ÏÍ¬Ê±ĞŞ¸Ä×´Ì¬¡£
+ * åœæ­¢åº•å±‚åŠ¨ä½œã€‚è°ƒç”¨è€…éœ€è¦ä¿è¯åŸå­æ€§ï¼›ä¸­æ–­å†…éƒ¨å¯ç›´æ¥è°ƒç”¨ï¼Œ
+ * ä¸»å¾ªç¯è°ƒç”¨æ—¶ç”±å¤–å±‚ä¸´ç•ŒåŒºé˜²æ­¢å’Œè®¡æ­¥ä¸­æ–­åŒæ—¶ä¿®æ”¹çŠ¶æ€ã€‚
  */
 static void Motor_StopUnsafe(void)
 {
@@ -50,7 +50,7 @@ static void Motor_StopUnsafe(void)
     s_continuous = 0U;
 }
 
-/* ½«STEPÆµÂÊ»»ËãÎª1MHz¶¨Ê±Æ÷ÖÜÆÚ£¬²¢ÏŞÖÆÔÚ16Î»¶¨Ê±Æ÷ÓĞĞ§·¶Î§¡£ */
+/* å°†STEPé¢‘ç‡æ¢ç®—ä¸º1MHzå®šæ—¶å™¨å‘¨æœŸï¼Œå¹¶é™åˆ¶åœ¨16ä½å®šæ—¶å™¨æœ‰æ•ˆèŒƒå›´ã€‚ */
 static uint16_t Motor_FrequencyToPeriod(uint32_t frequency_hz)
 {
     uint32_t period = (MOTOR_STEP_TIMER_CLK_HZ + frequency_hz / 2U) / frequency_hz;
@@ -59,7 +59,7 @@ static uint16_t Motor_FrequencyToPeriod(uint32_t frequency_hz)
     return (uint16_t)period;
 }
 
-/* ÅäÖÃ50%Õ¼¿Õ±ÈSTEP²¨ĞÎ£»¼ÆÊıÆ÷´ÓLOADÖØĞÂ¿ªÊ¼£¬±£Ö¤Ê×¸öÖÜÆÚÍêÕû¡£ */
+/* é…ç½®50%å ç©ºæ¯”STEPæ³¢å½¢ï¼›è®¡æ•°å™¨ä»LOADé‡æ–°å¼€å§‹ï¼Œä¿è¯é¦–ä¸ªå‘¨æœŸå®Œæ•´ã€‚ */
 static void Motor_ConfigurePWM(uint32_t frequency_hz)
 {
     uint32_t period = Motor_FrequencyToPeriod(frequency_hz);
@@ -72,7 +72,7 @@ static void Motor_ConfigurePWM(uint32_t frequency_hz)
                                      MOTOR_STEP_CC_INDEX);
 }
 
-/* ÉÏµçÄ¬ÈÏ£ºENÖÃ¸ßÊ¹ÄÜÇı¶¯Æ÷£¬DIRÖÃµÍ£¬STEPÍ£Ö¹ÇÒ±£³ÖµÍµçÆ½¡£ */
+/* ä¸Šç”µé»˜è®¤ï¼šENç½®é«˜ä½¿èƒ½é©±åŠ¨å™¨ï¼ŒDIRç½®ä½ï¼ŒSTEPåœæ­¢ä¸”ä¿æŒä½ç”µå¹³ã€‚ */
 void Motor_Init(void)
 {
     DL_GPIO_initDigitalOutputFeatures(IOMUX_PINCM34,
@@ -88,7 +88,7 @@ void Motor_Init(void)
     NVIC_EnableIRQ(PWM_0_INST_INT_IRQN);
 }
 
-/* Ö»ÔÊĞíÍ£»úÊ±¸Ä±äDIR£¬±ÜÃâÔË¶¯¹ı³ÌÖĞÍ»È»·´ÏòÔì³É¶ª²½¡£ */
+/* åªå…è®¸åœæœºæ—¶æ”¹å˜DIRï¼Œé¿å…è¿åŠ¨è¿‡ç¨‹ä¸­çªç„¶åå‘é€ æˆä¸¢æ­¥ã€‚ */
 MotorStatus_t Motor_SetDirection(MotorAxis_t axis, uint8_t high_level)
 {
     if (axis != MOTOR_AXIS_X || high_level > 1U) return MOTOR_ERROR;
@@ -110,7 +110,7 @@ uint8_t Motor_GetDirection(MotorAxis_t axis)
     return (axis == MOTOR_AXIS_X) ? s_direction : 0U;
 }
 
-/* Æô¶¯ÓĞÏŞÂö³å¶Î£»¹ØÖĞ¶Ï½¨Á¢ÁÙ½çÇø£¬±£Ö¤busyºÍÊ£Óà²½ÊıÍ¬²½¸üĞÂ¡£ */
+/* å¯åŠ¨æœ‰é™è„‰å†²æ®µï¼›å…³ä¸­æ–­å»ºç«‹ä¸´ç•ŒåŒºï¼Œä¿è¯busyå’Œå‰©ä½™æ­¥æ•°åŒæ­¥æ›´æ–°ã€‚ */
 MotorStatus_t Motor_Start(MotorAxis_t axis, uint32_t steps,
                           uint32_t frequency_hz)
 {
@@ -136,7 +136,7 @@ MotorStatus_t Motor_Start(MotorAxis_t axis, uint32_t steps,
     return MOTOR_OK;
 }
 
-/* ÊµÑé2Á¬ĞøĞı×ª£º¹Ø±ÕZERO¼Æ²½ÖĞ¶Ï£¬ÈÃÓ²¼şPWM³ÖĞø×ÔÓÉÔËĞĞ¡£ */
+/* å®éªŒ2è¿ç»­æ—‹è½¬ï¼šå…³é—­ZEROè®¡æ­¥ä¸­æ–­ï¼Œè®©ç¡¬ä»¶PWMæŒç»­è‡ªç”±è¿è¡Œã€‚ */
 void Motor_StartContinuous(uint32_t frequency_hz, uint8_t high_level)
 {
     uint32_t primask;
@@ -154,7 +154,7 @@ void Motor_StartContinuous(uint32_t frequency_hz, uint8_t high_level)
     if (primask == 0U) __enable_irq();
 }
 
-/* ¿É´ÓÖ÷Ñ­»·°²È«µ÷ÓÃµÄÍ£Ö¹½Ó¿Ú¡£ */
+/* å¯ä»ä¸»å¾ªç¯å®‰å…¨è°ƒç”¨çš„åœæ­¢æ¥å£ã€‚ */
 void Motor_Stop(MotorAxis_t axis)
 {
     uint32_t primask;
@@ -173,8 +173,8 @@ uint32_t Motor_GetRemainingSteps(MotorAxis_t axis)
 }
 
 /**
-  * STEPÖÜÆÚ¼ÆÊıÖĞ¶Ï£ºÒ»¸öZEROÊÂ¼ş¶ÔÓ¦Íê³ÉÒ»¸öÍêÕûSTEPÖÜÆÚ¡£
-  * Á¬ĞøÄ£Ê½²»½øÈë±¾¼ÆÊıÂß¼­£»ÓĞÏŞ²½Êı¼õµ½0ºóÁ¢¼´Í£Ö¹Êä³ö¡£
+  * STEPå‘¨æœŸè®¡æ•°ä¸­æ–­ï¼šä¸€ä¸ªZEROäº‹ä»¶å¯¹åº”å®Œæˆä¸€ä¸ªå®Œæ•´STEPå‘¨æœŸã€‚
+  * è¿ç»­æ¨¡å¼ä¸è¿›å…¥æœ¬è®¡æ•°é€»è¾‘ï¼›æœ‰é™æ­¥æ•°å‡åˆ°0åç«‹å³åœæ­¢è¾“å‡ºã€‚
   */
 void TIMA1_IRQHandler(void)
 {

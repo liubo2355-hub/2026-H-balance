@@ -69,7 +69,7 @@ int main(void)
             if (Balance_IsActive()) {
                 Balance_Control();
             } else {
-                Balance_GoHome();   // 归零中或空闲(no-op)
+                Balance_GoHome();   // 归零中执行；空闲时为空操作
             }
             Balance_CaptureDebug(now, dt);
         }

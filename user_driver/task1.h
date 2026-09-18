@@ -13,7 +13,7 @@
 typedef struct {
     uint32_t ramp_start, stable_start, last_sample, stable_ms;
     float ramp_from;
-    uint8_t phase, timing; /* 1: +65, 2: -60, 3: complete, hold -60 */
+    uint8_t phase, timing; /* 阶段：1=+65，2=-60，3=完成并保持 -60 */
 } Task1;
 
 static inline void Task1_Start(Task1 *s, uint32_t now)
@@ -29,7 +29,7 @@ static inline float Task1_Target(const Task1 *s, uint32_t now, uint32_t duration
     uint32_t elapsed = now - s->ramp_start;
     if (!duration || elapsed >= duration || s->phase == 3U) return end;
     float t = (float)elapsed / (float)duration;
-    /* Smooth start/finish, exact endpoints; no overtravel bias. */
+    /* smoothstep 斜坡：起停平滑，精确落到端点，无过冲偏置。 */
     t = t * t * (3.0f - 2.0f * t);
     return s->ramp_from + (end - s->ramp_from) * t;
 }
@@ -41,9 +41,8 @@ static inline int Task1_InStableRange(const Task1 *s, float pos)
     return 0;
 }
 
-/* Overcome static friction only near a TASK 1 endpoint. The assist is
- * deliberately outside the shared profile controller so TASK 2/3 are not
- * changed. Return controller-direction command (same sign as position error).
+/* 仅在 TASK 1 端点附近克服静摩擦；独立于共用 profile，不影响 TASK 2/3。
+ * 返回控制器方向上的倾角辅助量（与位置误差同号）。
  */
 static inline float Task1_EndAssist(const Task1 *s, float pos, float velocity)
 {
@@ -89,7 +88,7 @@ static inline void Task1_Update(Task1 *s, uint32_t now, uint32_t sample_ms,
     if (s->stable_ms >= 4000U) {
         if (s->phase == 1U) {
             s->phase = 2U;
-            /* Return trajectory intentionally starts at nominal +60 mm. */
+            /* 回程轨迹故意从名义 +60 mm 起斜坡（非实测位置）。 */
             s->ramp_from = 60.0f;
             s->ramp_start = now;
             Task1_BreakStable(s);

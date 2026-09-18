@@ -4,8 +4,8 @@
  */
 
 
-/* Ball balance: distance-based speed planning + position/velocity feedback.
- * See balance_profile.h and docs/balance_profile.md for units and tuning.
+/* 小球平衡控制：距离速度规划 + 位置/速度反馈。
+ * 单位与调参见 balance_profile.h 和 docs/balance_profile.md。
  */
 
 #include "balance_pid.h"
@@ -31,18 +31,18 @@ float g_balance_kd = 0.07f;
 float g_balance_kff = 0.0f;
 float g_balance_kff2 = 0.0f;
 
-// Independent TASK 1 tuning parameters.
+// TASK 1 独立调参（与普通模式互不影响）
 float g_task1_kp = 0.10f;
 float g_task1_ki = 0.035f;
 float g_task1_kd = 0.07f;
 float g_task1_kff = 0.0f;
 float g_task1_kff2 = 0.0f;
 
-/* 输出方向 (+1 �?-1) */
+/* 输出方向符号（+1 或 -1），用于把控制器输出映射到电机角度 */
 #define BALANCE_DIRECTION_SIGN   (-1.0f)
 
 /* 机械参数 */
-#define BALANCE_NEUTRAL_ANGLE_DEG  39.8f
+#define BALANCE_NEUTRAL_ANGLE_DEG  39.2f
 #define BALANCE_MAX_ANGLE_DEG      30.0f
 #define BALANCE_MIN_TARGET_DEG (BALANCE_NEUTRAL_ANGLE_DEG - BALANCE_MAX_ANGLE_DEG)
 #define BALANCE_MAX_TARGET_DEG (BALANCE_NEUTRAL_ANGLE_DEG + BALANCE_MAX_ANGLE_DEG)
@@ -61,7 +61,7 @@ static float Balance_ClampTarget(float angle)
 #define CL_STOP_THRESHOLD_DEG      0.3f   // 滞回: 电机运行中需低于此值才停止
 
 /* ================================================================
- * 全局变量 (�?uart.c ISR 更新, balance_pid / key 读取)
+ * 全局变量（由 uart.c ISR 更新，balance_pid / key 读取）
  * ================================================================ */
 
 volatile float   g_ball_error_mm     = 0.0f;
@@ -75,29 +75,29 @@ static BalanceDebug s_debug;
 static uint8_t s_debug_valid, s_debug_fresh, s_debug_saturated;
 static float s_debug_ff, s_debug_pre, s_debug_raw;
 
-/* 系统时间�?(main.c) */
+/* 系统时间戳（main.c） */
 extern volatile uint32_t sys_tick_ms;
 
 /* ================================================================
- * 静态变�?
+ * 静态变量
  * ================================================================ */
 
 /* 平衡控制状态机 */
 typedef enum {
     BAL_STATE_IDLE,         // 空闲
-    BAL_STATE_PID,          // PID 闭环控制 (含衰减前�?
-    BAL_STATE_AUTO_SEQ,     // 自动序列: +50mm(5s) �?-50mm(稳定)
-    BAL_STATE_TASK2 = 4,
-    BAL_STATE_TASK3 = 5,
+    BAL_STATE_PID,          // 普通模式：profile 闭环
+    BAL_STATE_AUTO_SEQ,     // TASK 1：+65 mm → -60 mm，各端连续稳定 4 s
+    BAL_STATE_TASK2 = 4,    // TASK 2：O → +60 → -60 → O
+    BAL_STATE_TASK3 = 5,    // TASK 3：±80 mm / 4 s 正弦跟踪
 } BalanceState;
 
-/* 自动序列阶段 */
+/* 菜单目标与遗留预动作参数（预动作已不再使用，保留兼容） */
 float    g_ball_target_mm        = 0.0f;   // PID 位置目标 (mm), 菜单可调
-float    g_pre_action_angle_deg  = 2.0f;   // 预动作抬升角�?a
-float    g_pre_action_hold_s     = 5.0f;   // 预动作持续时�?b
-uint32_t g_pre_action_delay_ms   = 100U;   // 预动作延�?(ms)
+float    g_pre_action_angle_deg  = 2.0f;   // 预动作抬升角度 a（遗留，未使用）
+float    g_pre_action_hold_s     = 5.0f;   // 预动作持续时间 b（遗留，未使用）
+uint32_t g_pre_action_delay_ms   = 100U;   // 预动作延时 (ms)（遗留，未使用）
 
-static PID_TypeDef  balance_pid; /* Gains + compatible debug fields; no PID_Update. */
+static PID_TypeDef  balance_pid; /* 增益与遥测字段；外环用 Profile/Task3，不调用 PID_Update */
 static BalanceProfile s_profile;
 static BalanceState s_bal_state       = BAL_STATE_IDLE;
 static int          s_go_home         = 0;
@@ -106,18 +106,16 @@ static float        s_last_error      = 0.0f;
 static float        s_last_velocity   = 0.0f;
 static uint32_t     s_timeout_count    = 0;
 static int          s_car_start_flag   = 0;  // 小车发车标志 (PA31)
-static int          s_beep_count       = 0;  // 蜂鸣剩余周期�?
+static int          s_beep_count       = 0;  // 蜂鸣剩余控制周期数
 static int          s_last_motor_dir   = -1; // 上次电机方向, -1=未知
-static uint32_t     s_last_motor_freq  = 0;  // 上次电机频率, 用于防卡顿守�?
+static uint32_t     s_last_motor_freq  = 0;  // 上次电机频率，防每周期停启卡顿
 
-/* 运行时可切换的速度前馈系数 */
-
-/* 自动序列变量 */
+/* 任务实例与 TASK 3 当前 Ka */
 static Task1 s_task1;
 static Task2 s_task2;
 static Task3 s_task3;
 static float s_task3_ka;
-/* TASK 3 baseline gains selected for the next hardware trial. */
+/* TASK 3 默认增益（上板试调初值） */
 float g_task3_kp = 0.10f;
 float g_task3_kv = 0.10f;
 float g_task3_ka = TASK3_DEFAULT_KA;
@@ -151,7 +149,7 @@ void Balance_Init(void)
 
     s_bal_state      = BAL_STATE_IDLE;
     s_car_start_flag = 0;
-    s_go_home        = 1;   // 上电后自动归�?
+    s_go_home        = 1;   // 上电后自动回中性角
     s_target_angle   = BALANCE_NEUTRAL_ANGLE_DEG;
     s_last_error     = 0.0f;
     s_last_velocity  = 0.0f;
@@ -161,8 +159,7 @@ void Balance_Init(void)
 }
 
 
-/* Invalid/missing vision must stop the angle drive as well as reset the
- * estimator. Reacquisition seeds from the measured angle, without a jump. */
+/* 视觉无效/丢失：停电机并重置估计器；恢复时从当前实测角度接续，避免跳变。 */
 static void Balance_VisionStop(void)
 {
     Motor_Stop(MOTOR_AXIS_X);
@@ -211,8 +208,7 @@ void Balance_Control(void)
     s_debug_fresh = fresh;
     s_timeout_count = seen ? age / CL_CTRL_PERIOD_MS : BALANCE_ERROR_TIMEOUT_MS / CL_CTRL_PERIOD_MS + 1U;
 
-    /* Keep existing task trajectories and arrival/dwell rules. The profile
-     * controller treats each current task setpoint as its endpoint. */
+    /* 任务轨迹与到位/停留规则由 TaskN 维护；profile 把当前 setpoint 当终点。 */
     if (s_bal_state == BAL_STATE_AUTO_SEQ) {
         uint32_t duration = s_task1.phase == 1U ? g_auto_seq_phase0_ramp_ms : g_auto_seq_phase1_ramp_ms;
         Task1_Update(&s_task1, sys_tick_ms, sample_tick, position, fresh, valid, duration);
@@ -254,8 +250,7 @@ void Balance_Control(void)
         }
         s_target_angle = Balance_ClampTarget(BALANCE_NEUTRAL_ANGLE_DEG + BALANCE_DIRECTION_SIGN * output);
     }
-    /* No new sample: hold the outer-loop command; continue actual angle
-     * feedback below. Never re-integrate or differentiate an old position. */
+    /* 无新视觉帧：保持外环倾角指令，仅继续内环角度跟踪；不对旧位置再积分/微分。 */
     if (!(s_bal_state == BAL_STATE_TASK3 ? s_task3.initialized : s_profile.initialized)) {
         Balance_VisionStop();
         return;
@@ -271,7 +266,7 @@ void Balance_Control(void)
     while (angle_err >  180.0f) angle_err -= 360.0f;
     while (angle_err < -180.0f) angle_err += 360.0f;
 
-    /* 滞回: 停止时用宽阈值防误触�? 运行中用窄阈值坚持到�?*/
+    /* 滞回：停止时用宽阈值防误触发，运行中用窄阈值坚持到位 */
     if (s_last_motor_dir == -1) {
         if (fabsf(angle_err) <= CL_START_THRESHOLD_DEG) return;
     } else {
@@ -292,7 +287,7 @@ void Balance_Control(void)
 
     float abs_err = fabsf(angle_err);
     uint32_t freq = Profile_AngleFrequency(abs_err);
-    /* 守卫: 仅未运行/方向�?频率变时重启, 防止每周期停-启卡�?*/
+    /* 守卫：仅未运行/方向或频率变化时重启，防止每周期停启卡顿 */
     if (!Motor_IsBusy(MOTOR_AXIS_X) || (int)dir != s_last_motor_dir || freq != s_last_motor_freq) {
         Motor_StartContinuous(freq, dir);
         s_last_motor_dir  = (int)dir;
@@ -306,7 +301,7 @@ void Balance_Start(void)
     PID_Reset(&balance_pid);
     Profile_Reset(&s_profile);
     s_bal_state        = BAL_STATE_PID;
-    balance_pid.setpoint = g_ball_target_mm;  // 使用菜单设定的目标�?
+    balance_pid.setpoint = g_ball_target_mm;  // 使用菜单设定的目标位置
     s_target_angle     = BALANCE_NEUTRAL_ANGLE_DEG;
     s_timeout_count    = 0;
     s_car_start_flag   = 0;
@@ -428,8 +423,8 @@ int Balance_IsTask3Running(void) { return s_bal_state == BAL_STATE_TASK3 && s_ta
 int Balance_IsActive(void)  { return (s_bal_state != BAL_STATE_IDLE); }
 int Balance_IsGoingHome(void) { return s_go_home; }
 
-int  Balance_IsWaitingCar(void)  { return 0; }  // 不再有等待状�? 保持兼容
-int  Balance_IsPreAction(void) { return 0; } /* Legacy API: profile has no pre-action. */
+int  Balance_IsWaitingCar(void)  { return 0; }  // 遗留接口：已无等待发车状态，恒返回 0
+int  Balance_IsPreAction(void) { return 0; } /* 遗留接口：当前 profile 无预动作，恒返回 0 */
 int  Balance_IsPidRunning(void)  { return (s_bal_state == BAL_STATE_PID); }
 int  Balance_IsAutoSeq(void)     { return (s_bal_state == BAL_STATE_AUTO_SEQ || s_bal_state == BAL_STATE_TASK2 || s_bal_state == BAL_STATE_TASK3); }
 
@@ -445,7 +440,7 @@ const char *Balance_GetStateStr(void)
     }
 }
 
-/** 获取自动序列当前阶段字符�?(�?OLED 显示) */
+/** 获取自动序列当前阶段字符串（供 OLED 显示） */
 const char *Balance_GetAutoSeqPhaseStr(void)
 {
     if (s_bal_state == BAL_STATE_TASK3) {
@@ -483,8 +478,8 @@ void Balance_RequestGoHome(void)
 
 
 /**
- * @brief  执行一次回中性角闭环 (每控制周期调�?
- * @return 1=仍在归零�? 0=已到中性角
+ * @brief  执行一次回中性角闭环（每 20 ms 控制周期调用）
+ * @return 1=仍在归零，0=已到中性角
  */
 int Balance_GoHome(void)
 {
@@ -495,7 +490,7 @@ int Balance_GoHome(void)
     while (angle_err >  180.0f) angle_err -= 360.0f;
     while (angle_err < -180.0f) angle_err += 360.0f;
 
-    /* 滞回: 停止时用宽阈�? 运行中用窄阈�? 防止归零到位时的边界震荡 */
+    /* 滞回：停止时用宽阈值，运行中用窄阈值，防止归零到位边界震荡 */
     if (s_last_motor_dir == -1) {
         if (fabsf(angle_err) <= CL_START_THRESHOLD_DEG) {
             s_go_home = 0;
@@ -524,7 +519,7 @@ int Balance_GoHome(void)
     else if (abs_err > 5.0f)  freq = 800;
     else                      freq = 200;
 
-    /* 守卫: 仅未运行/方向�?频率变时重启 */
+    /* 守卫：仅未运行/方向或频率变化时重启 */
     if (!Motor_IsBusy(MOTOR_AXIS_X) || (int)dir != s_last_motor_dir || freq != s_last_motor_freq) {
         Motor_StartContinuous(freq, dir);
         s_last_motor_dir  = (int)dir;

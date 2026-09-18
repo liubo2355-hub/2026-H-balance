@@ -17,7 +17,7 @@
 void UART_send_string(UART_Regs *uart, const char *str);
 void UART_send_char(UART_Regs *uart, const uint8_t chr);
 
-/* Call repeatedly in the main loop. Sends one debug frame every 100 ms. */
+/* 主循环反复调用；约每 100 ms 发送一帧 VOFA 调试数据。 */
 void UART_SendVOFA(void);
 
 #endif /* UART_H */

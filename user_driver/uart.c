@@ -17,10 +17,9 @@
 
 extern volatile uint32_t sys_tick_ms;
 
-/* Fixed channel order. Build one field per main-loop visit to bound formatting work.
- * The frame is emitted as VOFA+ FireWater: numeric CSV values followed by ';'.
- * Channel names are configured in VOFA+ in this order; do not put name:value
- * pairs on the wire because VOFA+ treats that whole line as one text channel.
+/* 通道顺序固定。主循环每次只格式化一个字段，限制单次开销。
+ * 输出为 VOFA+ FireWater：数值 CSV，以 ';' 结尾。
+ * 通道名在 VOFA+ 按此顺序配置；不要发 name:value，否则整行会被当成文本通道。
  */
 #include <stddef.h>
 #include <string.h>
@@ -81,7 +80,7 @@ static const struct { const char *name; size_t offset; uint8_t is_float; } s_fie
 
 void UART_SendVOFA(void)
 {
-    static char buffer[2048]; /* Includes TASK 3 error statistics. */
+    static char buffer[2048]; /* 含 TASK 3 误差统计通道 */
     static BalanceDebug sample;
     static uint16_t length, index, field;
     static uint8_t building;
@@ -117,14 +116,13 @@ void UART_SendVOFA(void)
             field ? "," : "", (unsigned long)v);
     }
     if (count <= 0 || (unsigned int)count >= sizeof(buffer) - length - 2U) {
-        /* Drop the entire frame on overflow; never send a partial record. */
+        /* 缓冲区溢出则丢弃整帧，绝不发送半截记录。 */
         length = index = building = 0U;
         return;
     }
     length += (uint16_t)count;
     if (++field == count_fields) {
-        /* FireWater frame delimiter. CRLF is retained after it for terminal
-         * readability and is ignored by VOFA+ after the semicolon. */
+        /* FireWater 帧结束符。分号后保留 CRLF 便于串口可读；VOFA+ 在 ';' 后忽略。 */
         buffer[length++] = ';';
         buffer[length++] = '\r';
         buffer[length++] = '\n';

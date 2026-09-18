@@ -3,7 +3,9 @@
 #include <stdint.h>
 #include <math.h>
 
-/* Phases: +60, -60, zero, done, timeout, invalid starting position, out of bounds. */
+#define TASK2_TURN_POSITION_MM 52.0f
+
+/* 阶段：1=+60，2=-60，3=O，4=完成，5=超时，6=起点不合格，7=越界。 */
 typedef struct {
     uint32_t start, ramp_start, stable_start, last_sample, stable_ms, elapsed_ms;
     float from;
@@ -41,21 +43,20 @@ static inline void Task2_Update(Task2 *s, uint32_t now, uint32_t sample,
         isfinite(pos) && fabsf(pos) > 70.0f) {
         s->phase = 7U; s->timing = 0U; s->stable_ms = 0U; return;
     }
-    /* Turn at the first fresh endpoint crossing, even during the ramp.
-     * Start the next trajectory at the measured position, not beyond it. */
+    /* 斜坡中首次有效越过换向点即切段；下一段从实测位置起，不越过端点。 */
     if (s->phase <= 2U) {
         s->timing = 0U; s->stable_ms = 0U;
         if (!valid || !fresh || (uint32_t)(now - sample) > 100U ||
             !isfinite(pos) || !isfinite(velocity)) return;
-        if ((s->phase == 1U && pos >= 55.0f) ||
-            (s->phase == 2U && pos <= -55.0f)) {
+        if ((s->phase == 1U && pos >= TASK2_TURN_POSITION_MM) ||
+            (s->phase == 2U && pos <= -TASK2_TURN_POSITION_MM)) {
             s->from = pos;
             s->phase++;
             s->ramp_start = now;
         }
         return;
     }
-    /* No overall deadline. Only the final zero hold requires settling. */
+    /* 无总超时；仅最终回 O 点需要连续停留判定。 */
     if (!valid || (uint32_t)(now - sample) > 100U ||
         (uint32_t)(now - s->ramp_start) < Task2_RampMs(s) ||
         !isfinite(pos) || !isfinite(velocity) ||

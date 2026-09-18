@@ -4,10 +4,9 @@
  */
 
 
-/* Ball position/velocity profile controller with encoder angle feedback.
- * K230 position (mm) -> filtered position and estimated velocity ->
- * distance-based speed reference -> motor target angle (degrees).
- * Legacy API names are preserved; see docs/balance_profile.md.
+/* 小球位置/速度规划控制器，带编码器角度内环反馈。
+ * K230 位置(mm) → 滤波位置与估计速度 → 距离速度参考 → 电机目标角(度)。
+ * 保留旧 API 名；详见 docs/balance_profile.md。
  */
 
 #ifndef BALANCE_PID_H
@@ -15,7 +14,7 @@
 
 #include <stdint.h>
 
-/* Last completed control cycle; captured in main, never recomputes PID. */
+/* 上一拍控制调试快照：在 main 中捕获，不重新计算控制量。 */
 typedef struct {
     float angle, target_angle, ball_pos, ball_vel, ball_target;
     float ctrl_target, pos_err, p_out, i_out, d_out, pid_raw, pid_out;
@@ -38,7 +37,7 @@ extern volatile uint32_t g_ball_rx_tick_ms;
 extern volatile uint8_t g_ball_rx_seen, g_debug_vision_status;
 
 /* 控制周期 (ms), 与 K230 数据发送间隔 (≤20ms) 匹配 */
-/* Outer profile updates on fresh samples; angle inner loop uses this period. */
+/* 外环仅在新视觉帧更新；角度内环按此周期运行。 */
 #define CL_CTRL_PERIOD_MS  20U  /* 匹配 K230 50fps 帧间隔 */
 
 /* ================================================================
@@ -57,12 +56,12 @@ extern volatile uint8_t g_ball_status;         // 状态标志位
 /** 初始化 */
 void Balance_Init(void);
 
-/** 执行一次控制循环 (每 5ms 由 g_cl_trigger 驱动) */
+/** 执行一次控制循环（每 20 ms 由 g_cl_trigger 驱动） */
 void Balance_Control(void);
 
 /** 启动/停止 */
 void Balance_Start(void);
-void Balance_StartAutoSeq(void);    // TASK 1: +60 mm / -60 mm, each stable for 4 s
+void Balance_StartAutoSeq(void);    // TASK 1：+65 mm / -60 mm，各端连续稳定 4 s
 void Balance_StartTask2(void);
 void Balance_StartTask3(void);
 int Balance_IsTask3Running(void);
@@ -78,8 +77,8 @@ float Balance_GetBallTarget(void);
 /** 平衡 PID 参数 (菜单可调) */
 extern float g_balance_kp;
 extern float g_balance_ki;
-extern float g_balance_kd; /* Compatibility name: Kv in deg/(mm/s), NOT old Kd. */
-/* Legacy KFF/pre-action symbols retained for source compatibility, inactive. */
+extern float g_balance_kd; /* 兼容名：实际为 Kv，单位 deg/(mm/s)，不是旧式微分 Kd */
+/* 遗留 KFF/预动作符号，仅为源码兼容保留，当前未参与控制。 */
 extern float g_balance_kff;
 extern float g_balance_kff2;
 extern float g_task1_kp;
@@ -100,10 +99,10 @@ extern uint32_t g_auto_seq_phase0_ramp_ms;  // 阶段0 斜坡时长
 extern uint32_t g_auto_seq_phase1_ramp_ms;  // 阶段1 斜坡时长
 
 /** 查询当前控制阶段 (供 OLED 显示) */
-int         Balance_IsWaitingCar(void);   // 等待 PA31 发车信号
-int         Balance_IsPreAction(void);    // 预动作进行中
-int         Balance_IsPidRunning(void);   // PID 闭环运行中
-int         Balance_IsAutoSeq(void);      // 自动序列运行中
+int         Balance_IsWaitingCar(void);   // 遗留：等待发车（现恒为 0）
+int         Balance_IsPreAction(void);    // 遗留：预动作（现恒为 0）
+int         Balance_IsPidRunning(void);   // 普通 profile 闭环运行中
+int         Balance_IsAutoSeq(void);      // TASK 1/2/3 任一任务运行中
 const char *Balance_GetStateStr(void);
 const char *Balance_GetAutoSeqPhaseStr(void);  // 自动序列阶段描述
 

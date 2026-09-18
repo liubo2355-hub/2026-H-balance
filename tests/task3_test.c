@@ -4,7 +4,7 @@
 static PID_TypeDef gains(void)
 {
     PID_TypeDef g = {0};
-    g.Kp = 0.10f; g.Kd = 0.07f;
+    g.Kp = 0.10f; g.Kd = 0.10f;
     g.output_min = -30.0f; g.output_max = 30.0f;
     return g;
 }

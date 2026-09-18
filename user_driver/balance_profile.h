@@ -5,10 +5,9 @@
 #include <stdint.h>
 #include "pid.h"
 
-/* Adapted from LiterarySheng/2026TIcup_Hsubject_project, commit
- * f036e9cf5845ac6ac34088845c38e538902b3f7f, BallBalance_Update.
- * Native units here are mm, seconds and motor degrees, NOT pixels/pulses.
- * These are starting values for this mechanism, not calibrated conversions.
+/* 改编自 LiterarySheng/2026TIcup_Hsubject_project 的 BallBalance_Update。
+ * 本工程单位：mm、秒、电机角度(度)，不是像素/脉冲。
+ * 下列常量为本机构试调初值，非已标定转换系数。
  */
 #define PROFILE_ACCEL_MM_S2       100.0f
 #define PROFILE_MAX_SPEED_MM_S     40.0f
@@ -22,9 +21,8 @@
 #define PROFILE_BRAKE_SLEW_DEG_S   70.0f
 #define PROFILE_REVERSE_SLEW_DEG_S 150.0f
 
-/* 200 Hz measured about 23.4 deg/s in the supplied trace. Proportional,
- * quantized tracking avoids waiting for a 5-degree error before speeding up.
- * Keep the existing 200..800 Hz range (2200 Hz for large recovery errors).
+/* 实测约 200 Hz ≈ 23.4 °/s。按角度误差比例量化步进频率，避免等 5° 才加速。
+ * 常规 200~800 Hz；大偏差恢复可用 2200 Hz。
  */
 static inline uint32_t Profile_AngleFrequency(float error_deg)
 {
@@ -53,10 +51,10 @@ static inline void Profile_Reset(BalanceProfile *s)
     *s = (BalanceProfile){0};
 }
 
-/* gains->Kd is Kv (deg / (mm/s)), not a discrete error derivative gain.
- * PID_TypeDef is retained only for tuning and existing telemetry fields.
- * seed_command is the measured motor offset mapped into controller direction.
- * Call ONLY on a new, valid vision sample. The angle inner loop runs separately.
+/* gains->Kd 实为 Kv（deg/(mm/s)），不是离散误差微分增益。
+ * 保留 PID_TypeDef 仅用于调参与遥测字段。
+ * seed_command 为实测电机角偏置映射到控制器方向。
+ * 仅在新且有效的视觉采样上调用；角度内环另行运行。
  */
 static inline float Profile_Update(BalanceProfile *s, PID_TypeDef *gains,
                                   float measured, uint32_t tick,
@@ -127,15 +125,14 @@ static inline float Profile_Update(BalanceProfile *s, PID_TypeDef *gains,
     gains->raw_out = command;
     command = Profile_Clamp(command, gains->output_min, gains->output_max);
     float change = command - s->command;
-    /* Remove accelerating tilt / apply counter-tilt promptly, including
-     * motion AWAY from the endpoint where the braking-distance flag is zero.
-     * Preserve the gentle slew for acceleration and low-speed holding.
+    /* 尽快去掉加速倾角/施加反向倾角（含远离终点且制动标志为 0 的情况）。
+     * 加速与低速保持仍用较缓斜率限制。
      */
     int reversing_output = (fabsf(s->command) > 0.5f &&
                             command * s->command < 0.0f);
     float slew;
     if (reversing_output) {
-        /* Cross zero quickly when the required platform tilt changes sign. */
+        /* 所需倾角变号时尽快过零。 */
         slew = PROFILE_REVERSE_SLEW_DEG_S;
     } else {
         slew = (fabsf(s->velocity) > PROFILE_CENTER_SPEED &&
