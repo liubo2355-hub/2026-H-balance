@@ -117,6 +117,7 @@ static Task1 s_task1;
 static Task2 s_task2;
 static Task3 s_task3;
 static float s_task3_ka;
+/* TASK 3 baseline gains selected for the next hardware trial. */
 float g_task3_kp = 0.10f;
 float g_task3_kv = 0.10f;
 float g_task3_ka = TASK3_DEFAULT_KA;

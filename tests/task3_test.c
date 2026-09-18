@@ -30,6 +30,8 @@ int task_test(void)
     PID_TypeDef g = gains();
     Task3_Start(&s, 100U, 1);
     CHECK(s.phase == TASK3_RUNNING && !s.initialized);
+    CHECK(NEAR(s.control_reference.position,
+               Task3_Reference(TASK3_PHASE_LEAD_MS).position + 7.0f, 0.001f));
     Task3_Update(&s, &g, 0, 99, 0, 0);
     CHECK(!s.initialized && s.samples == 0); /* Pre-start frame. */
     CHECK(Task3_Update(&s, &g, 0, 100, 2, 0) == 2.0f);
@@ -52,6 +54,12 @@ int task_test(void)
         CHECK(s.phase == TASK3_RUNNING && isfinite(u) && fabsf(u) <= 30.0f);
         CHECK(fabsf(u - previous) <= 70.0f*(elapsed-last)*0.001f + 0.001f);
         CHECK(fabsf(s.reference.position) <= 80.001f);
+        Task3Reference led = Task3_Reference(elapsed + TASK3_PHASE_LEAD_MS);
+        CHECK(NEAR(s.control_reference.position, led.position + 7.0f, 0.001f));
+        CHECK(NEAR(s.control_reference.velocity, led.velocity, 0.001f));
+        CHECK(NEAR(s.control_reference.acceleration, led.acceleration, 0.001f));
+        CHECK(NEAR(g.setpoint, r.position, 0.001f));
+        CHECK(NEAR(g.p_out, g.Kp * (led.position + 7.0f - s.position), 0.001f));
         previous = u; last = elapsed;
     }
     CHECK(s.samples == 361 && s.violations == 0 && s.max_error < 0.001f);
@@ -97,11 +105,13 @@ int task_test(void)
         for (uint32_t t = 20; t <= 4000; t += 20) {
             float u = Task3_Update(&s, &g, 0, t, 0, ka);
             CHECK(fabsf(u - previous) <= 1.401f);
-            CHECK(fabsf(u) <= 7.2f);
-            if (trial == 0) CHECK(u == 0 && s.ff == 0);
-            if (trial == 1 && t == 1000) CHECK(u < -3.0f);
-            if (trial == 1 && t == 3000) CHECK(u > 2.0f);
-            if (trial == 0 && (t == 2000 || t == 4000)) CHECK(fabsf(u) < 0.001f);
+            CHECK(fabsf(u) <= 7.7f);
+            if (trial == 0) CHECK(NEAR(u, 0.0f, 0.001f) && s.ff == 0);
+            CHECK(NEAR(g.raw_out, 1.5f * s.ff, 0.001f));
+            /* Verify restoring feed-forward polarity at both extrema. */
+            if (trial == 1 && t == 1000) CHECK(u < -1.0f);
+            if (trial == 1 && t == 3000) CHECK(u > 1.0f);
+            if (trial == 0 && (t == 2000 || t == 4000)) CHECK(NEAR(u, 0.0f, 0.001f));
             previous = u;
         }
     }

@@ -17,7 +17,11 @@
 
 extern volatile uint32_t sys_tick_ms;
 
-/* Fixed channel order. Build one field per main-loop visit to bound formatting work. */
+/* Fixed channel order. Build one field per main-loop visit to bound formatting work.
+ * The frame is emitted as VOFA+ FireWater: numeric CSV values followed by ';'.
+ * Channel names are configured in VOFA+ in this order; do not put name:value
+ * pairs on the wire because VOFA+ treats that whole line as one text channel.
+ */
 #include <stddef.h>
 #include <string.h>
 static const struct { const char *name; size_t offset; uint8_t is_float; } s_fields[] = {
@@ -104,13 +108,13 @@ void UART_SendVOFA(void)
     if (s_fields[field].is_float) {
         float v;
         memcpy(&v, value, sizeof(v));
-        count = snprintf(buffer + length, sizeof(buffer) - length, "%s%s:%.4f",
-            field ? "," : "", s_fields[field].name, (double)v);
+        count = snprintf(buffer + length, sizeof(buffer) - length, "%s%.4f",
+            field ? "," : "", (double)v);
     } else {
         uint32_t v;
         memcpy(&v, value, sizeof(v));
-        count = snprintf(buffer + length, sizeof(buffer) - length, "%s%s:%lu",
-            field ? "," : "", s_fields[field].name, (unsigned long)v);
+        count = snprintf(buffer + length, sizeof(buffer) - length, "%s%lu",
+            field ? "," : "", (unsigned long)v);
     }
     if (count <= 0 || (unsigned int)count >= sizeof(buffer) - length - 2U) {
         /* Drop the entire frame on overflow; never send a partial record. */
@@ -119,6 +123,9 @@ void UART_SendVOFA(void)
     }
     length += (uint16_t)count;
     if (++field == count_fields) {
+        /* FireWater frame delimiter. CRLF is retained after it for terminal
+         * readability and is ignored by VOFA+ after the semicolon. */
+        buffer[length++] = ';';
         buffer[length++] = '\r';
         buffer[length++] = '\n';
         building = 0U;
