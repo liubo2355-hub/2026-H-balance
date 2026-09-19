@@ -10,11 +10,11 @@
 #define TASK3_SLEW_DEG_S 70.0f
 #define TASK3_VISION_AGE_MS 100U
 #define TASK3_PHASE_LEAD_MS 110U /* 相位超前；95 ms 上板试调变差后恢复为 110 ms */
-#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角仍为 39.2° */
+#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 39.0° */
 #define TASK3_DEFAULT_KA 0.012f /* 试调初值，非实测对象逆模型 */
 #define TASK3_MAX_KA 0.020f     /* 限幅后经 1.5 总增益，前馈峰值约 ≤5.93° */
-#define TASK3_BIAS_GAIN 0.02f   /* 每个完整周期：deg / 平均误差 mm，总增益 1.5 之后 */
-#define TASK3_BIAS_STEP_DEG 0.2f
+#define TASK3_BIAS_GAIN 0.03f   /* 每个完整周期：deg / 平均误差 mm；0.02→0.03 略加快 */
+#define TASK3_BIAS_STEP_DEG 0.3f /* 单周期最大步进；0.2→0.3 */
 #define TASK3_BIAS_LIMIT_DEG 2.0f
 #define TASK3_BIAS_WARMUP_MS (2U * TASK3_PERIOD_MS)
 

@@ -22,8 +22,8 @@ static int bias_test(void)
         float measured = Task3_Reference(t).position - 10;
         Task3_Update(&s, &g, measured, t, 0, 0);
         if (t < 12000) CHECK(s.bias_deg == 0);
-        else if (t < 16000) CHECK(NEAR(s.bias_deg, 0.2f, 0.0001f));
-        else CHECK(NEAR(s.bias_deg, 0.4f, 0.0001f));
+        else if (t < 16000) CHECK(NEAR(s.bias_deg, 0.3f, 0.0001f));
+        else CHECK(NEAR(s.bias_deg, 0.6f, 0.0001f));
         CHECK(NEAR(g.raw_out, s.bias_deg, 0.0001f));
         CHECK(fabsf(s.command-previous_command) <= 70*(t-previous_tick)*0.001f+0.0001f);
         CHECK(NEAR(s.error, 10, 0.0001f) && s.violations == 0);
@@ -43,7 +43,7 @@ static int bias_test(void)
     Task3_Start(&s,0,1);
     for (uint32_t t=37;t<12050;t+=23)
         Task3_Update(&s,&g,Task3_Reference(t).position-5,t,0,0);
-    CHECK(s.bias_cycles==2 && NEAR(s.bias_deg,0.1f,0.0001f));
+    CHECK(s.bias_cycles==2 && NEAR(s.bias_deg,0.15f,0.0001f));
 
     /* Time weighting and interpolation at a non-sample cycle boundary:
      * error rises linearly 0 -> 20 mm during 8..12 s; exact mean is 10 mm. */
@@ -56,10 +56,8 @@ static int bias_test(void)
         prev=t; error=s.error;
     }
     CHECK(s.bias_cycles==1 && NEAR(s.cycle_mean_error,10,0.001f));
-    CHECK(NEAR(s.bias_deg,0.2f,0.0001f));
+    CHECK(NEAR(s.bias_deg,0.3f,0.0001f));
     CHECK(s.cycle_coverage_ms==s.elapsed_ms-12000);
-
-    /* A zero-mean periodic tracking error must not create a DC correction. */
     Task3_Start(&s,0,1); prev=8000; error=0;
     for (uint32_t t=8020;t<=16000;t+=20) {
         s.elapsed_ms=t; s.error=20*sinf(1.57079632679f*(float)(t%4000)*0.001f);
@@ -85,7 +83,7 @@ static int bias_test(void)
             s.elapsed_ms=t; s.error=error;
             Task3_AccumulateBias(&s,prev,error); prev=t;
         }
-        CHECK(NEAR(s.bias_deg,sign*0.2f,0.0001f) && !s.bias_blocked);
+        CHECK(NEAR(s.bias_deg,sign*0.1f,0.0001f) && !s.bias_blocked);
         s.bias_deg=sign*1.95f; s.output_limit_flags=0;
         error=sign*100;
         for (uint32_t t=16020;t<=20000;t+=20) {
@@ -107,7 +105,7 @@ static int bias_test(void)
     Task3_Start(&s,start,1); g=gains(); g.Kp=g.Kd=0;
     for(uint32_t elapsed=0;elapsed<=12000;elapsed+=50)
         Task3_Update(&s,&g,Task3_Reference(elapsed).position+10,start+elapsed,0,0);
-    CHECK(s.elapsed_ms==12000 && s.bias_cycles==3 && NEAR(s.bias_deg,-0.2f,0.0001f));
+    CHECK(s.elapsed_ms==12000 && s.bias_cycles==3 && NEAR(s.bias_deg,-0.3f,0.0001f));
     return 0;
 }
 

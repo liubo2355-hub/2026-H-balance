@@ -1,4 +1,22 @@
 'use strict';
+// Use fixed session-time bins and retain their first available point. Never
+// choose points by their error, interpolate values, or mutate the source rows.
+function sampleByInterval(data, intervalMs, timeOf) {
+ if(![0,200,500,1000].includes(intervalMs))throw new Error('不支持的采样间隔');
+ if(intervalMs===0)return data;
+ let lastBin=null;
+ return data.filter(row=>{const t=timeOf(row);if(!Number.isFinite(t))throw new Error('记录时间无效');const bin=Math.floor((t*1000+1e-6)/intervalMs);if(bin===lastBin)return false;lastBin=bin;return true;});
+}
+function sampleCsv(text, intervalMs) {
+ if(intervalMs===0)return text;
+ // Our server exports ISO timestamps and numeric fields: none contain commas
+ // or embedded newlines. Preserve the original values and empty legacy fields.
+ const lines=text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/),header=lines.shift();
+ const timeIndex=header.split(',').indexOf('plot_time_s');
+ if(timeIndex<0)throw new Error('CSV 缺少记录时间');
+ const selected=sampleByInterval(lines.filter(line=>line.length),intervalMs,line=>{const value=line.split(',')[timeIndex];return value?.trim()?Number(value):NaN;});
+ return [header+',export_interval_ms',...selected.map(line=>line+','+intervalMs)].join('\r\n')+'\r\n';
+}
 const $ = id => document.getElementById(id);
 let rows=[], fields=[], session=null, since=0, status=null, paused=false, frozen=[], busy=false, pollBusy=false, hover=null, plotRows=[];
 const fmt=(v,n=2)=>v===null||v===undefined?'—':Number(v).toFixed(n);
@@ -11,7 +29,7 @@ async function request(path,body){
 }
 async function ports(){try{const old=$('port').value;const data=await request('/api/ports');$('port').replaceChildren();for(const p of data.ports){const o=document.createElement('option');o.value=p.device;o.textContent=`${p.device} · ${p.description}`;$('port').append(o);}if(!data.ports.length){const o=document.createElement('option');o.value='';o.textContent='未检测到 COM 串口';$('port').append(o);}if([...$('port').options].some(o=>o.value===old))$('port').value=old;}catch(e){message(e.message,true);}}
 function setBusy(value){busy=value;for(const id of ['connect','disconnect','demo','import','refresh'])$(id).disabled=value;updateButtons();}
-function updateButtons(){const running=status&&['connected','demo'].includes(status.state);$('connect').disabled=busy||running;$('disconnect').disabled=busy||!running;$('port').disabled=busy||running;$('baud').disabled=busy||running;for(const id of ['csv','raw','png'])$(id).disabled=!rows.length;}
+function updateButtons(){const running=status&&['connected','demo'].includes(status.state);$('connect').disabled=busy||running;$('disconnect').disabled=busy||!running;$('port').disabled=busy||running;$('baud').disabled=busy||running;for(const id of ['csv','png'])$(id).disabled=busy||!rows.length;$('raw').disabled=busy||!(rows.length||status?.diagnostic?.count);$('diagnostic').disabled=busy||!status?.diagnostic?.count;}
 async function action(path,body={}){
  if(busy)return;
  const replaces=['/api/connect','/api/import','/api/demo'].includes(path);
@@ -37,6 +55,10 @@ async function poll(){
 function updateStatus(){
  if(!status)return;
  const s=status,v=s.latest?.v,st=s.stats||{},running=['connected','demo'].includes(s.state);
+ const diag=s.diagnostic||{},dv=diag.latest;
+ $('diag-count').textContent=`${(diag.count||0).toLocaleString()} / ${fmt(diag.rate_hz,1)} Hz`;
+ $('diag-missing').textContent=`${diag.missing||0} / ${dv?.firmware_dropped||0}`;
+ $('diag-latest').textContent=dv?`球速 K230 / 控制器：${fmt(dv.ball_vel,1)} / ${fmt(dv.profile_velocity,1)} mm/s；指令限速前 / 后：${fmt(dv.pid_raw)} / ${fmt(dv.pid_out)}°。${dv.value_clipped?'本帧存在超出诊断编码范围的值。':''}`:'等待诊断版固件。普通波形与误差统计继续使用原通道。';
  const labels={idle:'未连接',connected:'串口已连接',demo:'演示模式',imported:'历史日志',stopped:'采集已停止',error:'连接中断'};
  $('badge').textContent=labels[s.state]||s.state;$('badge').className='badge '+s.state;
  $('source').textContent=s.session?.label||'—';$('duration').textContent=`${Math.floor(s.duration/60).toString().padStart(2,'0')}:${Math.floor(s.duration%60).toString().padStart(2,'0')}`;
@@ -56,7 +78,8 @@ function updateStatus(){
  if(v){$('mode').textContent=`${modeName(v[26])} / ${v[27]}`;$('gains').textContent=`${fmt(v[19])} / ${fmt(v[21])} / ${fmt(v[22],3)}`;$('timing').textContent=`${v[42]} ms / ${v[44]} ms`;$('motor').textContent=`${v[25]} Hz / ${v[31]}`;fields.forEach((name,i)=>{const el=$('ch'+i);if(el)el.textContent=fmt(v[i],Number.isInteger(v[i])?0:4);});}
  if(s.error)message(s.error,true);updateButtons();
 }
-function visibleRows(){const data=paused?frozen:rows;if(!data.length)return [];const window=$('window').value;if(window==='all')return data;const start=data[data.length-1].t-Number(window);let lo=0,hi=data.length;while(lo<hi){const mid=(lo+hi)>>1;if(data[mid].t<start)lo=mid+1;else hi=mid;}return data.slice(Math.max(0,lo-1));}
+function samplingLabel(){const ms=Number($('sample-interval').value);return ms?`抽样间隔 ${ms} ms`:'原始日志间隔（约 100 ms）';}
+function visibleRows(){const source=paused?frozen:rows;const data=sampleByInterval(source,Number($('sample-interval').value),row=>row.t);if(!data.length)return [];const window=$('window').value;if(window==='all')return data;const start=source[source.length-1].t-Number(window);let lo=0,hi=data.length;while(lo<hi){const mid=(lo+hi)>>1;if(data[mid].t<start)lo=mid+1;else hi=mid;}return data.slice(Math.max(0,lo-1));}
 function errorValue(row){return row.v[26]===5?row.v[47]:row.v[8]-row.v[2];}
 function plot(canvas,data,series,{threshold=null}={}){
  const dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
@@ -87,9 +110,22 @@ $('refresh').onclick=ports;
 $('connect').onclick=()=>{if(!$('port').value)return message('未选择串口，请插入设备并刷新列表。',true);action('/api/connect',{port:$('port').value,baud:Number($('baud').value)});};
 $('disconnect').onclick=()=>action('/api/disconnect');$('demo').onclick=()=>action('/api/demo');
 $('import').onclick=()=>$('file').click();$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>20*1024*1024)message('文件不能超过 20 MB',true);else await action('/api/import',await file.arrayBuffer());e.target.value='';};
-$('csv').onclick=()=>{window.location.href='/api/export/csv';};$('raw').onclick=()=>{window.location.href='/api/export/raw';};
+$('csv').onclick=async()=>{
+ const interval=Number($('sample-interval').value),id=session;
+ if(!interval){window.location.href='/api/export/csv';return;}
+ if(busy)return;setBusy(true);$('csv').disabled=true;
+ try{
+  const response=await fetch('/api/export/csv');if(!response.ok)throw new Error('CSV 导出失败');
+  const csv=sampleCsv(await response.text(),interval);
+  const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=`${id||'session'}_sampled_${interval}ms.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  message(`已导出 ${interval} ms 抽样 CSV，覆盖整个会话；完整原始记录仍保留。`);
+ }catch(e){message(e.message,true);}finally{setBusy(false);}
+};$('raw').onclick=()=>{window.location.href='/api/export/raw';};
+$('sample-interval').onchange=()=>{hover=null;$('cursor').textContent='移动鼠标查看采样值';$('sampling-note').textContent=`${samplingLabel()}。只影响波形和导出的 CSV；上方指标、控制器计数及磁盘完整记录保持原采样口径。`;$('csv').textContent=Number($('sample-interval').value)?'导出抽样 CSV':'导出 CSV';drawAll();};
+$('diagnostic').onclick=()=>{window.location.href='/api/export/diagnostic';};
 $('pause').onclick=()=>{paused=!paused;if(paused)frozen=rows.slice();else frozen=[];$('pause').textContent=paused?'恢复实时':'暂停画面';updateStatus();drawAll();};
 $('window').onchange=drawAll;$('limit').onchange=drawAll;
-$('png').onclick=()=>{hover=null;drawAll();const canvases=['position','error','angle'].map($),width=Math.max(...canvases.map(c=>c.width)),scale=width/canvases[0].clientWidth;const out=document.createElement('canvas');out.width=width;out.height=canvases.reduce((s,c)=>s+c.height,0)+Math.ceil(190*scale);const ctx=out.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,out.width,out.height);ctx.fillStyle='#26384d';ctx.font=`bold ${18*scale}px Microsoft YaHei`;ctx.fillText(`滚珠管道平衡系统 · ${status?.session?.source==='demo'?'演示数据（非实测）':'监测曲线'}`,18*scale,30*scale);ctx.font=`${11*scale}px Microsoft YaHei`;ctx.fillStyle='#77869a';ctx.fillText(`${status?.session?.label||''} · ${new Date().toLocaleString()} · 误差线 ±${$('limit').value} mm`,18*scale,53*scale);let y=75*scale;const titles=['位置跟踪 / mm   蓝色：实际位置；虚线：目标位置','跟踪误差 / mm   红点：超出阈值','电机角度误差 / °'];canvases.forEach((c,i)=>{ctx.fillStyle='#26384d';ctx.font=`bold ${12*scale}px Microsoft YaHei`;ctx.fillText(titles[i],18*scale,y);y+=10*scale;ctx.drawImage(c,0,y);y+=c.height+23*scale;});ctx.font=`${10*scale}px Microsoft YaHei`;ctx.fillStyle='#77869a';ctx.fillText('横轴为本会话相对时间（秒）。曲线为接收采样点，不保证捕获采样间的尖峰。',18*scale,out.height-12*scale);out.toBlob(blob=>{const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=`tracking_${session||'session'}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);});};
+$('png').onclick=()=>{hover=null;drawAll();const canvases=['position','error','angle'].map($),width=Math.max(...canvases.map(c=>c.width)),scale=width/canvases[0].clientWidth;const out=document.createElement('canvas');out.width=width;out.height=canvases.reduce((s,c)=>s+c.height,0)+Math.ceil(190*scale);const ctx=out.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,out.width,out.height);ctx.fillStyle='#26384d';ctx.font=`bold ${18*scale}px Microsoft YaHei`;ctx.fillText(`滚珠管道平衡系统 · ${status?.session?.source==='demo'?'演示数据（非实测）':'监测曲线'}`,18*scale,30*scale);ctx.font=`${11*scale}px Microsoft YaHei`;ctx.fillStyle='#77869a';ctx.fillText(`${status?.session?.label||''} · ${new Date().toLocaleString()} · 误差线 ±${$('limit').value} mm · ${samplingLabel()}`,18*scale,53*scale);let y=75*scale;const titles=['位置跟踪 / mm   蓝色：实际位置；虚线：目标位置','跟踪误差 / mm   红点：超出阈值','电机角度误差 / °'];canvases.forEach((c,i)=>{ctx.fillStyle='#26384d';ctx.font=`bold ${12*scale}px Microsoft YaHei`;ctx.fillText(titles[i],18*scale,y);y+=10*scale;ctx.drawImage(c,0,y);y+=c.height+23*scale;});ctx.font=`${10*scale}px Microsoft YaHei`;ctx.fillStyle='#77869a';ctx.fillText('横轴为本会话相对时间（秒）。曲线为接收采样点，不保证捕获采样间的尖峰。',18*scale,out.height-12*scale);out.toBlob(blob=>{const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=`tracking_${session||'session'}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);});};
 new ResizeObserver(()=>drawAll()).observe($('position').parentElement);
 (async()=>{try{const config=await request('/api/config');fields=config.fields;$('baud').replaceChildren(...config.bauds.map(b=>{const o=document.createElement('option');o.value=b;o.textContent=b;return o;}));$('baud').value='115200';for(const [i,name]of fields.entries()){const div=document.createElement('div');div.className='channel';const label=document.createElement('span');label.textContent=`${i.toString().padStart(2,'0')} · ${name}`;const value=document.createElement('b');value.id='ch'+i;value.textContent='—';div.append(label,value);$('channels').append(div);}await ports();await poll();}catch(e){message(e.message,true);}setInterval(poll,250);})();

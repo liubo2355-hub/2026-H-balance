@@ -1,0 +1,411 @@
+{
+  "sources": [
+    {
+      "path": "D:\\09_BrowserDownload\\ChromeDownload\\20260919_135817_b213d5 (2).csv",
+      "sha256": "7274b0cf864e4faafb51f9fd4e5f2131758e4c3f5e2b16180ab6c3bf5bf0483e"
+    },
+    {
+      "path": "D:\\09_BrowserDownload\\ChromeDownload\\20260919_135817_b213d5_diagnostic (2).csv",
+      "sha256": "17b7b3e577199950acab7c8e56baeafe640f527ff8c3d3c418d5a49eb1904d3e"
+    }
+  ],
+  "verified_packets": 18304,
+  "runs": {
+    "baseline": {
+      "full": {
+        "n": 7306,
+        "range_s": [
+          0.008,
+          164.401
+        ],
+        "mean_mm": 2.0806022447303585,
+        "rms_mm": 7.759259233963074,
+        "min_mm": -23.39,
+        "max_mm": 46.21,
+        "max_abs_mm": 46.21,
+        "over15_count": 354,
+        "sample_count_increment": 7311,
+        "over15_fraction": 0.04842018875666804,
+        "angle_rms_deg": 1.8676573684671387,
+        "bias_range_deg": [
+          0.0,
+          1.41
+        ]
+      },
+      "matched_normal_rows": 1631,
+      "normal_end_s": 164.321,
+      "pre_out_range": [
+        0.0,
+        0.0
+      ],
+      "gains": [
+        {
+          "kp_used": 0.1,
+          "kd_used": 0.1,
+          "kff_used": 0.012
+        }
+      ],
+      "control_intervals": {
+        "20": 7306
+      },
+      "firmware_dropped": 0,
+      "missing_updates": 6,
+      "value_clipped": 0,
+      "full_controller_max": 46.21,
+      "sampled_motor_12_32": {
+        "n": 198,
+        "opposite_sign_pairs_per_s": 3.1112003211561627,
+        "median_abs_frequency_change_hz": 250.0,
+        "stopped_fraction": 0.12626262626262627
+      }
+    },
+    "ff_05": {
+      "full": {
+        "n": 8661,
+        "range_s": [
+          0.016,
+          193.016
+        ],
+        "mean_mm": 0.3904606858330449,
+        "rms_mm": 7.754598586513894,
+        "min_mm": -36.25,
+        "max_mm": 45.92,
+        "max_abs_mm": 45.92,
+        "over15_count": 495,
+        "sample_count_increment": 8672,
+        "over15_fraction": 0.05708025830258302,
+        "angle_rms_deg": 1.3744549695995412,
+        "bias_range_deg": [
+          -0.13,
+          0.41
+        ]
+      },
+      "matched_normal_rows": 1919,
+      "normal_end_s": 193.016,
+      "pre_out_range": [
+        -1.8697,
+        1.8697
+      ],
+      "gains": [
+        {
+          "kp_used": 0.1,
+          "kd_used": 0.1,
+          "kff_used": 0.012
+        }
+      ],
+      "control_intervals": {
+        "20": 8661
+      },
+      "firmware_dropped": 0,
+      "missing_updates": 12,
+      "value_clipped": 0,
+      "full_controller_max": 45.92,
+      "sampled_motor_12_32": {
+        "n": 200,
+        "opposite_sign_pairs_per_s": 3.7191536412524506,
+        "median_abs_frequency_change_hz": 400.0,
+        "stopped_fraction": 0.105
+      }
+    },
+    "ff_off": {
+      "full": {
+        "n": 2337,
+        "range_s": [
+          0.019,
+          52.196
+        ],
+        "mean_mm": -0.9564912280701753,
+        "rms_mm": 8.305055875926895,
+        "min_mm": -21.1,
+        "max_mm": 48.12,
+        "max_abs_mm": 48.12,
+        "over15_count": 109,
+        "sample_count_increment": 2336,
+        "over15_fraction": 0.04666095890410959,
+        "angle_rms_deg": 1.8232110768430376,
+        "bias_range_deg": [
+          -0.54,
+          0.0
+        ]
+      },
+      "matched_normal_rows": 357,
+      "normal_end_s": 35.703,
+      "pre_out_range": [
+        0.0,
+        0.0
+      ],
+      "gains": [
+        {
+          "kp_used": 0.1,
+          "kd_used": 0.1,
+          "kff_used": 0.012
+        }
+      ],
+      "control_intervals": {
+        "20": 2337
+      },
+      "firmware_dropped": 0,
+      "missing_updates": 0,
+      "value_clipped": 0,
+      "full_controller_max": 48.12,
+      "sampled_motor_12_32": {
+        "n": 200,
+        "opposite_sign_pairs_per_s": 2.511553144464537,
+        "median_abs_frequency_change_hz": 200.0,
+        "stopped_fraction": 0.18
+      }
+    }
+  },
+  "windows": {
+    "0_52": {
+      "baseline": {
+        "n": 2310,
+        "range_s": [
+          0.008,
+          51.981
+        ],
+        "mean_mm": 6.082774891774892,
+        "rms_mm": 10.218524480281513,
+        "min_mm": -15.04,
+        "max_mm": 46.21,
+        "max_abs_mm": 46.21,
+        "over15_count": 274,
+        "sample_count_increment": 2313,
+        "over15_fraction": 0.11846087332468655,
+        "angle_rms_deg": 1.8978372744643628,
+        "bias_range_deg": [
+          0.0,
+          1.17
+        ]
+      },
+      "ff_05": {
+        "n": 2339,
+        "range_s": [
+          0.016,
+          51.989
+        ],
+        "mean_mm": 2.376190679777683,
+        "rms_mm": 9.152816411820506,
+        "min_mm": -22.02,
+        "max_mm": 45.92,
+        "max_abs_mm": 45.92,
+        "over15_count": 196,
+        "sample_count_increment": 2339,
+        "over15_fraction": 0.0837964942283027,
+        "angle_rms_deg": 1.3893399966660578,
+        "bias_range_deg": [
+          0.0,
+          0.4
+        ]
+      },
+      "ff_off": {
+        "n": 2327,
+        "range_s": [
+          0.019,
+          51.983
+        ],
+        "mean_mm": -0.9636183927804041,
+        "rms_mm": 8.321863490031093,
+        "min_mm": -21.1,
+        "max_mm": 48.12,
+        "max_abs_mm": 48.12,
+        "over15_count": 109,
+        "sample_count_increment": 2326,
+        "over15_fraction": 0.0468615649183147,
+        "angle_rms_deg": 1.8253300824111374,
+        "bias_range_deg": [
+          -0.52,
+          0.0
+        ]
+      }
+    },
+    "12_32": {
+      "baseline": {
+        "n": 885,
+        "range_s": [
+          12.007,
+          31.996
+        ],
+        "mean_mm": 5.027694915254237,
+        "rms_mm": 8.1172611297523,
+        "min_mm": -15.04,
+        "max_mm": 19.37,
+        "max_abs_mm": 19.37,
+        "over15_count": 37,
+        "sample_count_increment": 887,
+        "over15_fraction": 0.04171364148816235,
+        "angle_rms_deg": 2.0371728498924635,
+        "bias_range_deg": [
+          0.3,
+          0.97
+        ]
+      },
+      "ff_05": {
+        "n": 895,
+        "range_s": [
+          12.016,
+          31.994
+        ],
+        "mean_mm": 1.3110279329608943,
+        "rms_mm": 8.266975242784055,
+        "min_mm": -22.02,
+        "max_mm": 25.54,
+        "max_abs_mm": 25.54,
+        "over15_count": 63,
+        "sample_count_increment": 894,
+        "over15_fraction": 0.07046979865771812,
+        "angle_rms_deg": 1.428573261770571,
+        "bias_range_deg": [
+          0.06,
+          0.4
+        ]
+      },
+      "ff_off": {
+        "n": 898,
+        "range_s": [
+          12.036,
+          31.996
+        ],
+        "mean_mm": -2.5962472160356347,
+        "rms_mm": 6.71678520217193,
+        "min_mm": -21.1,
+        "max_mm": 12.71,
+        "max_abs_mm": 21.1,
+        "over15_count": 26,
+        "sample_count_increment": 897,
+        "over15_fraction": 0.028985507246376812,
+        "angle_rms_deg": 1.8694714782573758,
+        "bias_range_deg": [
+          -0.31,
+          -0.08
+        ]
+      }
+    },
+    "12_52": {
+      "baseline": {
+        "n": 1777,
+        "range_s": [
+          12.007,
+          51.981
+        ],
+        "mean_mm": 3.6259651097355095,
+        "rms_mm": 7.353629616895819,
+        "min_mm": -15.04,
+        "max_mm": 20.31,
+        "max_abs_mm": 20.31,
+        "over15_count": 66,
+        "sample_count_increment": 1779,
+        "over15_fraction": 0.03709949409780776,
+        "angle_rms_deg": 1.8966794578084305,
+        "bias_range_deg": [
+          0.3,
+          1.17
+        ]
+      },
+      "ff_05": {
+        "n": 1794,
+        "range_s": [
+          12.016,
+          51.989
+        ],
+        "mean_mm": 0.9286176142697882,
+        "rms_mm": 7.359885979255909,
+        "min_mm": -22.02,
+        "max_mm": 25.54,
+        "max_abs_mm": 25.54,
+        "over15_count": 102,
+        "sample_count_increment": 1794,
+        "over15_fraction": 0.056856187290969896,
+        "angle_rms_deg": 1.3765595189649684,
+        "bias_range_deg": [
+          0.06,
+          0.4
+        ]
+      },
+      "ff_off": {
+        "n": 1785,
+        "range_s": [
+          12.036,
+          51.983
+        ],
+        "mean_mm": -2.191187675070028,
+        "rms_mm": 6.394928754998965,
+        "min_mm": -21.1,
+        "max_mm": 13.51,
+        "max_abs_mm": 21.1,
+        "over15_count": 35,
+        "sample_count_increment": 1784,
+        "over15_fraction": 0.01961883408071749,
+        "angle_rms_deg": 1.8027423243367817,
+        "bias_range_deg": [
+          -0.52,
+          -0.08
+        ]
+      }
+    },
+    "40_52": {
+      "baseline": {
+        "n": 529,
+        "range_s": [
+          40.008,
+          51.981
+        ],
+        "mean_mm": 2.4131947069943287,
+        "rms_mm": 7.410615514668008,
+        "min_mm": -15.0,
+        "max_mm": 20.31,
+        "max_abs_mm": 20.31,
+        "over15_count": 29,
+        "sample_count_increment": 528,
+        "over15_fraction": 0.054924242424242424,
+        "angle_rms_deg": 1.8378962864983392,
+        "bias_range_deg": [
+          1.09,
+          1.17
+        ]
+      },
+      "ff_05": {
+        "n": 539,
+        "range_s": [
+          40.018,
+          51.989
+        ],
+        "mean_mm": -0.3615584415584416,
+        "rms_mm": 4.095282366618651,
+        "min_mm": -13.77,
+        "max_mm": 8.02,
+        "max_abs_mm": 13.77,
+        "over15_count": 0,
+        "sample_count_increment": 538,
+        "over15_fraction": 0.0,
+        "angle_rms_deg": 1.2379476851802111,
+        "bias_range_deg": [
+          0.36,
+          0.38
+        ]
+      },
+      "ff_off": {
+        "n": 529,
+        "range_s": [
+          40.005,
+          51.983
+        ],
+        "mean_mm": -1.6442155009451798,
+        "rms_mm": 5.627357678550746,
+        "min_mm": -13.03,
+        "max_mm": 8.5,
+        "max_abs_mm": 13.03,
+        "over15_count": 0,
+        "sample_count_increment": 528,
+        "over15_fraction": 0.0,
+        "angle_rms_deg": 1.6034752546420936,
+        "bias_range_deg": [
+          -0.52,
+          -0.44
+        ]
+      }
+    }
+  },
+  "off_worst_time_s": 0.566,
+  "off_last_cycle_mean_mm": -2.3869
+}

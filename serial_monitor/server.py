@@ -19,6 +19,7 @@ import webbrowser
 
 import serial
 from serial.tools import list_ports
+from diagnostic import decode_diagnostic, DIAG_FIELDS
 
 ROOT = Path(__file__).resolve().parent
 FIELDS = "angle target_angle ball_pos ball_vel ball_target confidence active motor_busy ctrl_target pos_err p_out i_out d_out pid_raw pid_out ff_out pre_out angle_raw angle_err kp_used ki_used kd_used kff_used kff2_used motor_dir motor_freq mode phase pid_valid new_data rx_timeout saturated vision_status profile_velocity profile_reference stopping_distance braking settled stuck_active stuck_elapsed_ms stuck_range_mm t_ms ctrl_dt ctrl_max data_age task_stable_ms task_elapsed_ms tracking_error tracking_max_error tracking_target_velocity tracking_samples tracking_violations bias_deg cycle_mean_error bias_cycles bias_blocked".split()
@@ -42,6 +43,10 @@ class FrameParser:
                 elif self.buffer:
                     try:
                         line = self.buffer.decode("utf-8-sig").strip()
+                        if line.startswith('D3,'):
+                            frames.append((line, decode_diagnostic(line)))
+                            self.buffer.clear()
+                            continue
                         if line:
                             parts = [x.strip() for x in line.split(',')]
                             if len(parts) not in (LEGACY_FIELD_COUNT, len(FIELDS)):
@@ -79,7 +84,7 @@ class Monitor:
         self.stop_event = threading.Event()
         self.thread = None
         self.port = None
-        self.csv_file = self.raw_file = None
+        self.csv_file = self.raw_file = self.diag_file = None
         self.session = None
         self.rows = deque(maxlen=20000)
         self.state = 'idle'
@@ -96,6 +101,9 @@ class Monitor:
         self.elapsed = 0.0
         self.resets = 0
         self.latest_received = None
+        self.diag_count = self.diag_missing = 0
+        self.diag_recent = deque(maxlen=100)
+        self.diag_last = None
 
     def new_session(self, source, label):
         self.close_files()
@@ -105,8 +113,12 @@ class Monitor:
                             started=datetime.now().astimezone().isoformat(timespec='seconds'))
         self.csv_path = self.recordings / (ident + '.csv')
         self.raw_path = self.recordings / (ident + '.txt')
+        self.diag_path = self.recordings / (ident + '_diagnostic.csv')
         self.csv_file = self.csv_path.open('w', encoding='utf-8-sig', newline='')
         self.raw_file = self.raw_path.open('w', encoding='utf-8', newline='')
+        self.diag_file = self.diag_path.open('w', encoding='utf-8-sig', newline='')
+        self.diag_writer = csv.writer(self.diag_file)
+        self.diag_writer.writerow(['received_at','diagnostic_index',*DIAG_FIELDS,'wire_frame'])
         self.writer = csv.writer(self.csv_file)
         self.writer.writerow(['received_at', 'sample_index', 'plot_time_s', *FIELDS])
         (self.recordings / (ident + '.json')).write_text(json.dumps(self.session, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -115,12 +127,15 @@ class Monitor:
         self.error = ''
 
     def close_files(self):
-        for f in (self.csv_file, self.raw_file):
+        for f in (self.csv_file, self.raw_file, self.diag_file):
             if f:
                 f.close()
-        self.csv_file = self.raw_file = None
+        self.csv_file = self.raw_file = self.diag_file = None
 
     def append(self, raw, v):
+        if isinstance(v, dict):
+            self.append_diagnostic(raw, v)
+            return
         tick = v[41]
         if self.last_tick is not None:
             delta = tick - self.last_tick
@@ -164,6 +179,24 @@ class Monitor:
             self.exceed10 += abs(err) > 10
             self.exceed15 += abs(err) > 15
 
+    def append_diagnostic(self, raw, values):
+        previous = self.diag_last
+        if previous:
+            # Derive task start in MCU time, including uint32 wrap. Distinct
+            # starts/reboots must not be counted as a giant missing interval.
+            start = (values['receive_ms']-values['task_elapsed_ms']) & 0xffffffff
+            old_start = (previous['receive_ms']-previous['task_elapsed_ms']) & 0xffffffff
+            if start == old_start and values['tracking_samples'] > previous['tracking_samples']:
+                self.diag_missing += values['tracking_samples']-previous['tracking_samples']-1
+            else:
+                self.diag_recent.clear()
+        self.diag_count += 1
+        self.diag_last = values
+        self.diag_recent.append(values['capture_ms'])
+        now = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+        self.diag_writer.writerow([now,self.diag_count,*[values[k] for k in DIAG_FIELDS],raw])
+        self.raw_file.write(raw+';\n')
+
     def ingest(self, data, parser):
         frames, bad = parser.feed(data)
         with self.lock:
@@ -174,11 +207,16 @@ class Monitor:
             if frames:
                 self.csv_file.flush()
                 self.raw_file.flush()
+                self.diag_file.flush()
 
     def status(self):
         with self.lock:
             n = self.errors
+            span = ((self.diag_recent[-1]-self.diag_recent[0]) & 0xffffffff) if len(self.diag_recent)>1 else 0
+            diag_rate = (len(self.diag_recent)-1)*1000/span if span else None
             return dict(state=self.state, error=self.error, session=self.session,
+                        diagnostic=dict(count=self.diag_count, missing=self.diag_missing,
+                                        rate_hz=diag_rate, latest=self.diag_last),
                         count=self.count, invalid=self.invalid, bytes=self.byte_count,
                         resets=self.resets, duration=self.elapsed,
                         age=None if self.latest_received is None else time.monotonic()-self.latest_received,
@@ -295,6 +333,11 @@ class Monitor:
         if decoded.lstrip().startswith('received_at,'):
             reader = csv.DictReader(io.StringIO(decoded))
             names = reader.fieldnames or []
+            if 'wire_frame' in names and all(name in names for name in DIAG_FIELDS):
+                # Revalidate the CRC-protected source rather than trusting edited
+                # derived columns; engineering values are reconstructed on import.
+                data = '\n'.join(row['wire_frame']+';' for row in reader).encode('utf-8')
+                return self.import_data(data)
             if not all(name in names for name in FIELDS[:LEGACY_FIELD_COUNT]):
                 raise ValueError('CSV 缺少必需遥测通道')
             extras = [name in names for name in FIELDS[LEGACY_FIELD_COUNT:]]
@@ -364,14 +407,15 @@ class Handler(BaseHTTPRequestHandler):
                     status['first_seq'] = self.monitor.rows[0]['seq'] if self.monitor.rows else 0
                 return self.json(status)
             if url.path == '/api/config':
-                return self.json({'fields':FIELDS,'bauds':BAUDS})
-            if url.path in ('/api/export/csv','/api/export/raw'):
+                return self.json({'fields':FIELDS,'bauds':BAUDS,'diagnostic_protocol':'D3-v1'})
+            if url.path in ('/api/export/csv','/api/export/raw','/api/export/diagnostic'):
                 with self.monitor.lock:
                     if not self.monitor.session:
                         return self.json({'error':'尚无记录'},400)
-                    for f in (self.monitor.csv_file,self.monitor.raw_file):
+                    for f in (self.monitor.csv_file,self.monitor.raw_file,self.monitor.diag_file):
                         if f: f.flush()
-                    path = self.monitor.csv_path if url.path.endswith('csv') else self.monitor.raw_path
+                    path = (self.monitor.diag_path if url.path.endswith('diagnostic') else
+                            self.monitor.csv_path if url.path.endswith('csv') else self.monitor.raw_path)
                     stream = path.open('rb')
                     size = path.stat().st_size
                 with stream:
