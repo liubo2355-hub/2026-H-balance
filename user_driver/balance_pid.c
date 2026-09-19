@@ -588,12 +588,18 @@ void Balance_CaptureDebug(uint32_t now, uint32_t dt)
     s_debug.motor_freq = Motor_GetFrequency(MOTOR_AXIS_X);
     s_debug.tracking_error = s_debug.tracking_max_error = s_debug.tracking_target_velocity = 0.0f;
     s_debug.tracking_samples = s_debug.tracking_violations = 0U;
+    s_debug.bias_deg = s_debug.cycle_mean_error = 0.0f;
+    s_debug.bias_cycles = s_debug.bias_blocked = 0U;
     if (s_bal_state == BAL_STATE_TASK3) {
         s_debug.tracking_error = s_task3.error;
         s_debug.tracking_max_error = s_task3.max_error;
         s_debug.tracking_target_velocity = s_task3.reference.velocity;
         s_debug.tracking_samples = s_task3.samples;
         s_debug.tracking_violations = s_task3.violations;
+        s_debug.bias_deg = s_task3.bias_deg;
+        s_debug.cycle_mean_error = s_task3.cycle_mean_error;
+        s_debug.bias_cycles = s_task3.bias_cycles;
+        s_debug.bias_blocked = s_task3.bias_blocked;
         s_debug.profile_velocity = s_task3.velocity;
         s_debug.profile_reference = s_task3.reference.velocity;
         s_debug.stopping_distance = 0.0f;

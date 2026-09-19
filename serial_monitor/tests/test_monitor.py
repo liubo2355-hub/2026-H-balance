@@ -43,6 +43,18 @@ class ParserTests(unittest.TestCase):
         actual=re.findall(r'\{"(\w+)", offsetof',source.read_text(encoding='utf-8'))
         self.assertEqual(FIELDS,actual)
 
+    def test_old_and_new_bias_channels(self):
+        p=FrameParser()
+        old=frame(); new=old+',0.2,10.0,3,0'
+        rows,bad=p.feed((old+';'+new+';'+old+',,,,;').encode())
+        self.assertEqual(bad,0)
+        self.assertEqual(rows[0][1][52:],[None]*4)
+        self.assertEqual(rows[1][1][52:],[.2,10,3,0])
+        self.assertEqual(rows[2][1][52:],[None]*4)
+        self.assertTrue(all(len(v)==len(FIELDS) for _,v in rows))
+        _,bad=p.feed((old+',0.2,10,3;'+old+',nan,10,3,0;'+old+',0.2,,3,0;').encode())
+        self.assertEqual(bad,3)
+
 
 class MonitorTests(unittest.TestCase):
     def setUp(self):
@@ -67,6 +79,20 @@ class MonitorTests(unittest.TestCase):
         self.assertNotEqual(old,self.m.session['id'])
         self.assertEqual(self.m.status()['stats'],s['stats'])
         self.assertTrue((Path(self.tmp.name)/(old+'.csv')).exists())
+
+    def test_bias_csv_roundtrip_and_legacy_header(self):
+        self.m.import_data((frame()+',0.2,10,3,0;').encode())
+        exported=self.m.csv_path.read_bytes()
+        self.m.import_data(exported)
+        self.assertEqual(self.m.rows[-1]['v'][52:],[.2,10,3,0])
+        legacy=io.StringIO(); writer=csv.writer(legacy)
+        writer.writerow(['received_at','sample_index','plot_time_s',*FIELDS[:52]])
+        writer.writerow(['test',1,0,*frame().split(',')])
+        self.m.import_data(legacy.getvalue().encode())
+        self.assertEqual(self.m.rows[-1]['v'][52:],[None]*4)
+        exported=self.m.csv_path.read_bytes()
+        self.m.import_data(exported)
+        self.assertEqual(self.m.rows[-1]['v'][52:],[None]*4)
 
     def test_restart_duplicates_and_wrap(self):
         self.m.import_data((';'.join([frame(2**32-50,samples=10),frame(50,samples=15),frame(60,samples=15),frame(0,samples=1),frame(100,samples=6)])+';').encode())

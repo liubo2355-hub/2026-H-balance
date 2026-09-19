@@ -76,6 +76,10 @@ static const struct { const char *name; size_t offset; uint8_t is_float; } s_fie
     {"tracking_target_velocity", offsetof(BalanceDebug, tracking_target_velocity), 1U},
     {"tracking_samples", offsetof(BalanceDebug, tracking_samples), 0U},
     {"tracking_violations", offsetof(BalanceDebug, tracking_violations), 0U},
+    {"bias_deg", offsetof(BalanceDebug, bias_deg), 1U},
+    {"cycle_mean_error", offsetof(BalanceDebug, cycle_mean_error), 1U},
+    {"bias_cycles", offsetof(BalanceDebug, bias_cycles), 0U},
+    {"bias_blocked", offsetof(BalanceDebug, bias_blocked), 0U},
 };
 
 void UART_SendVOFA(void)

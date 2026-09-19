@@ -22,8 +22,9 @@ with (root / 'Debug/task3_test.out').open('rb') as f:
     entry = elf.get_section_by_name('.symtab').get_symbol_by_name('task_test')[0]['st_value']
 u.reg_write(UC_ARM_REG_SP, 0x2020fff0)
 u.reg_write(UC_ARM_REG_LR, 0x1fff1)
-u.emu_start(entry | 1, 0x1fff0, count=50000000)
+# Multiple 12-16 second scenarios now exercise complete bias cycles.
+u.emu_start(entry | 1, 0x1fff0, count=250000000)
 assert u.reg_read(UC_ARM_REG_PC) == 0x1fff0, 'Test did not finish'
 result = u.reg_read(UC_ARM_REG_R0)
 assert result == 0, f'Task3 test failed at C line {result}'
-print('PASS: Task3 sine period, velocity tracking, slew, error metrics, stale data, restart and wrap')
+print('PASS: Task3 cycle bias, time weighting, warmup, anti-windup, limits, scoring, stale data, restart and wrap')

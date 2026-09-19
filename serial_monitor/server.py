@@ -21,7 +21,8 @@ import serial
 from serial.tools import list_ports
 
 ROOT = Path(__file__).resolve().parent
-FIELDS = "angle target_angle ball_pos ball_vel ball_target confidence active motor_busy ctrl_target pos_err p_out i_out d_out pid_raw pid_out ff_out pre_out angle_raw angle_err kp_used ki_used kd_used kff_used kff2_used motor_dir motor_freq mode phase pid_valid new_data rx_timeout saturated vision_status profile_velocity profile_reference stopping_distance braking settled stuck_active stuck_elapsed_ms stuck_range_mm t_ms ctrl_dt ctrl_max data_age task_stable_ms task_elapsed_ms tracking_error tracking_max_error tracking_target_velocity tracking_samples tracking_violations".split()
+FIELDS = "angle target_angle ball_pos ball_vel ball_target confidence active motor_busy ctrl_target pos_err p_out i_out d_out pid_raw pid_out ff_out pre_out angle_raw angle_err kp_used ki_used kd_used kff_used kff2_used motor_dir motor_freq mode phase pid_valid new_data rx_timeout saturated vision_status profile_velocity profile_reference stopping_distance braking settled stuck_active stuck_elapsed_ms stuck_range_mm t_ms ctrl_dt ctrl_max data_age task_stable_ms task_elapsed_ms tracking_error tracking_max_error tracking_target_velocity tracking_samples tracking_violations bias_deg cycle_mean_error bias_cycles bias_blocked".split()
+LEGACY_FIELD_COUNT = 52
 BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
 MAX_IMPORT = 20 * 1024 * 1024
 
@@ -42,9 +43,21 @@ class FrameParser:
                     try:
                         line = self.buffer.decode("utf-8-sig").strip()
                         if line:
-                            values = [float(x.strip()) for x in line.split(',')]
-                            if len(values) != 52 or not all(math.isfinite(x) for x in values):
-                                raise ValueError('Expected 52 finite values')
+                            parts = [x.strip() for x in line.split(',')]
+                            if len(parts) not in (LEGACY_FIELD_COUNT, len(FIELDS)):
+                                raise ValueError('Unexpected telemetry field count')
+                            values = [float(x) for x in parts[:LEGACY_FIELD_COUNT]]
+                            tail = parts[LEGACY_FIELD_COUNT:]
+                            # Missing new channels in old logs remain null/blank, not measured zero.
+                            if tail and any(tail):
+                                extension = [float(x) for x in tail]
+                                if not all(math.isfinite(x) for x in extension):
+                                    raise ValueError('Nonfinite bias telemetry')
+                            else:
+                                extension = [None] * (len(FIELDS) - LEGACY_FIELD_COUNT)
+                            if not all(math.isfinite(x) for x in values):
+                                raise ValueError('Nonfinite telemetry')
+                            values.extend(extension)
                             frames.append((line, values))
                     except (ValueError, UnicodeDecodeError):
                         bad += 1
@@ -256,7 +269,7 @@ class Monitor:
                 err = ref-pos
                 peak = max(peak, abs(err))
                 violations += 5 * (abs(err)>15)
-                v = [0.0]*52
+                v = [0.0]*len(FIELDS)
                 v[0],v[1] = 39.2+10*math.sin(math.pi*t/2-.1),39.2+10*math.sin(math.pi*t/2)
                 v[2],v[3],v[4],v[8],v[9] = pos,132*math.cos(math.pi*(t-.04)/2),ref,ref,err
                 v[5],v[6],v[7],v[18] = 80,1,1,v[1]-v[0]
@@ -281,14 +294,21 @@ class Monitor:
         decoded = data.decode('utf-8-sig')
         if decoded.lstrip().startswith('received_at,'):
             reader = csv.DictReader(io.StringIO(decoded))
+            names = reader.fieldnames or []
+            if not all(name in names for name in FIELDS[:LEGACY_FIELD_COUNT]):
+                raise ValueError('CSV 缺少必需遥测通道')
+            extras = [name in names for name in FIELDS[LEGACY_FIELD_COUNT:]]
+            if any(extras) and not all(extras):
+                raise ValueError('CSV 的偏置遥测通道不完整')
+            selected = FIELDS if all(extras) else FIELDS[:LEGACY_FIELD_COUNT]
             chunks = []
             for row in reader:
-                chunks.append(','.join(row[name] for name in FIELDS)+';')
+                chunks.append(','.join(row[name] or '' for name in selected)+';')
             data = '\n'.join(chunks).encode('utf-8')
         parser = FrameParser()
         frames,bad = parser.feed(data+b'\n')
         if not frames:
-            raise ValueError('未找到有效数据：需要每行 52 个数字，以逗号分隔、分号或换行结尾')
+            raise ValueError(f'未找到有效数据：支持旧版 52 通道或新版 {len(FIELDS)} 通道，以逗号分隔、分号或换行结尾')
         self.stop()
         with self.lock:
             self.new_session('import', '导入历史日志')

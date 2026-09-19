@@ -42,7 +42,7 @@ function updateStatus(){
  $('source').textContent=s.session?.label||'—';$('duration').textContent=`${Math.floor(s.duration/60).toString().padStart(2,'0')}:${Math.floor(s.duration%60).toString().padStart(2,'0')}`;
  $('count').textContent=s.count.toLocaleString();$('invalid').textContent=s.invalid.toLocaleString();
  $('view-title').textContent=s.session?(s.session.source==='demo'?'演示监测 · 非实测':s.session.source==='import'?'历史数据分析':'实时运行监测'):'等待数据接入';
- $('subtitle').textContent=s.session?`${s.session.started} · ${s.count.toLocaleString()} 帧 · ${s.resets} 次设备时钟重启`:'52 通道同步解析 · 三组核心曲线 · 双误差阈值';
+ $('subtitle').textContent=s.session?`${s.session.started} · ${s.count.toLocaleString()} 帧 · ${s.resets} 次设备时钟重启`:`${fields.length} 通道同步解析 · 三组核心曲线 · 双误差阈值`;
  const fresh=running&&s.age!==null&&s.age<1.5;
  $('signal').className='signal '+(fresh?'ok':running?'warn':'');
  $('signal').textContent=paused?'● 画面暂停 · 采集继续':fresh?'● 数据实时更新':running?`● ${s.age===null?'等待首帧':'已有 '+s.age.toFixed(1)+' s 无新数据'}`:s.session?'● 记录已保存':'● 无数据';

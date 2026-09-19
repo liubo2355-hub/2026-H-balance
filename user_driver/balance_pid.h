@@ -30,6 +30,8 @@ typedef struct {
     float stuck_range_mm;
     float tracking_error, tracking_max_error, tracking_target_velocity;
     uint32_t tracking_samples, tracking_violations;
+    float bias_deg, cycle_mean_error;
+    uint32_t bias_cycles, bias_blocked;
 } BalanceDebug;
 void Balance_CaptureDebug(uint32_t now, uint32_t dt);
 const BalanceDebug *Balance_GetDebug(void);

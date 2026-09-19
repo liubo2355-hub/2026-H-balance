@@ -8,8 +8,113 @@ static PID_TypeDef gains(void)
     g.output_min = -30.0f; g.output_max = 30.0f;
     return g;
 }
+
+static int bias_test(void)
+{
+    Task3 s;
+    PID_TypeDef g = gains();
+    g.Kp = g.Kd = 0; /* Isolate the extra angle output from P/D/feedforward. */
+    Task3_Start(&s, 0, 1);
+    Task3_Update(&s, &g, -10, 0, 0, 0);
+    float previous_command = 0;
+    uint32_t previous_tick = 0;
+    for (uint32_t t = 23; t <= 16100; t += 23) {
+        float measured = Task3_Reference(t).position - 10;
+        Task3_Update(&s, &g, measured, t, 0, 0);
+        if (t < 12000) CHECK(s.bias_deg == 0);
+        else if (t < 16000) CHECK(NEAR(s.bias_deg, 0.2f, 0.0001f));
+        else CHECK(NEAR(s.bias_deg, 0.4f, 0.0001f));
+        CHECK(NEAR(g.raw_out, s.bias_deg, 0.0001f));
+        CHECK(fabsf(s.command-previous_command) <= 70*(t-previous_tick)*0.001f+0.0001f);
+        CHECK(NEAR(s.error, 10, 0.0001f) && s.violations == 0);
+        previous_command=s.command; previous_tick=t;
+    }
+    CHECK(s.bias_cycles == 4 && NEAR(s.cycle_mean_error,10,0.0001f));
+    CHECK(NEAR(s.max_error,10,0.0001f)); /* Scoring was not debiased. */
+    Task3 saved = s;
+    Task3_Update(&s,&g,100,previous_tick,0,0); /* Duplicate cannot change cycle/bias. */
+    CHECK(s.bias_deg==saved.bias_deg && s.cycle_error_area==saved.cycle_error_area);
+    Task3_Update(&s,&g,0,previous_tick+101,0,0);
+    CHECK(s.phase==TASK3_VISION_LOST && s.bias_cycles==saved.bias_cycles);
+    Task3_Start(&s,100,1);
+    CHECK(s.bias_deg==0 && s.bias_cycles==0 && s.cycle_mean_error==0 && s.cycle_coverage_ms==0);
+
+    /* A late first frame must not fabricate a complete first cycle. */
+    Task3_Start(&s,0,1);
+    for (uint32_t t=37;t<12050;t+=23)
+        Task3_Update(&s,&g,Task3_Reference(t).position-5,t,0,0);
+    CHECK(s.bias_cycles==2 && NEAR(s.bias_deg,0.1f,0.0001f));
+
+    /* Time weighting and interpolation at a non-sample cycle boundary:
+     * error rises linearly 0 -> 20 mm during 8..12 s; exact mean is 10 mm. */
+    Task3_Start(&s,0,1);
+    uint32_t prev=8000;
+    float error=0;
+    for (uint32_t t=8027;t<12050;t+=27) {
+        s.elapsed_ms=t; s.error=(float)(t-8000)/200;
+        Task3_AccumulateBias(&s,prev,error);
+        prev=t; error=s.error;
+    }
+    CHECK(s.bias_cycles==1 && NEAR(s.cycle_mean_error,10,0.001f));
+    CHECK(NEAR(s.bias_deg,0.2f,0.0001f));
+    CHECK(s.cycle_coverage_ms==s.elapsed_ms-12000);
+
+    /* A zero-mean periodic tracking error must not create a DC correction. */
+    Task3_Start(&s,0,1); prev=8000; error=0;
+    for (uint32_t t=8020;t<=16000;t+=20) {
+        s.elapsed_ms=t; s.error=20*sinf(1.57079632679f*(float)(t%4000)*0.001f);
+        Task3_AccumulateBias(&s,prev,error); prev=t; error=s.error;
+    }
+    CHECK(s.bias_cycles==2 && fabsf(s.bias_deg)<0.0001f);
+
+    /* Both saturation directions: block windup but permit reverse unloading.
+     * A brief saturation anywhere in the cycle is remembered. */
+    for (unsigned negative=0;negative<2;negative++) {
+        float sign=negative ? -1.0f : 1.0f;
+        Task3_Start(&s,0,1); s.bias_deg=sign*0.4f;
+        prev=8000; error=sign*10;
+        for (uint32_t t=8020;t<=12000;t+=20) {
+            s.output_limit_flags=t==9000 ? (negative ? 2U : 1U) : 0U;
+            s.elapsed_ms=t; s.error=error;
+            Task3_AccumulateBias(&s,prev,error); prev=t;
+        }
+        CHECK(NEAR(s.bias_deg,sign*0.4f,0.0001f) && s.bias_blocked);
+        error=-sign*10;
+        for (uint32_t t=12020;t<=16000;t+=20) {
+            s.output_limit_flags=negative ? 2U : 1U;
+            s.elapsed_ms=t; s.error=error;
+            Task3_AccumulateBias(&s,prev,error); prev=t;
+        }
+        CHECK(NEAR(s.bias_deg,sign*0.2f,0.0001f) && !s.bias_blocked);
+        s.bias_deg=sign*1.95f; s.output_limit_flags=0;
+        error=sign*100;
+        for (uint32_t t=16020;t<=20000;t+=20) {
+            s.elapsed_ms=t; s.error=error;
+            Task3_AccumulateBias(&s,prev,error); prev=t;
+        }
+        CHECK(NEAR(s.bias_deg,sign*2.0f,0.0001f) && s.bias_blocked);
+    }
+
+    /* Real controller saturation feeds the same anti-windup state. */
+    Task3_Start(&s,0,1); g=gains(); g.Kp=1; g.Kd=0;
+    for(uint32_t t=0;t<=12000;t+=50)
+        Task3_Update(&s,&g,Task3_Reference(t).position-50,t,0,0);
+    CHECK(s.bias_cycles==3 && s.bias_deg==0 && s.bias_blocked);
+    CHECK(s.output_limit_flags & 1U);
+
+    /* Absolute MCU timestamp wrap must not shift task-cycle boundaries. */
+    uint32_t start=UINT32_MAX-100;
+    Task3_Start(&s,start,1); g=gains(); g.Kp=g.Kd=0;
+    for(uint32_t elapsed=0;elapsed<=12000;elapsed+=50)
+        Task3_Update(&s,&g,Task3_Reference(elapsed).position+10,start+elapsed,0,0);
+    CHECK(s.elapsed_ms==12000 && s.bias_cycles==3 && NEAR(s.bias_deg,-0.2f,0.0001f));
+    return 0;
+}
+
 int task_test(void)
 {
+    int bias_result=bias_test();
+    if (bias_result) return bias_result;
     Task3Reference r = Task3_Reference(0);
     CHECK(NEAR(r.position, 0, 0.001f));
     CHECK(NEAR(r.velocity, 125.6637f, 0.001f));
@@ -31,7 +136,7 @@ int task_test(void)
     Task3_Start(&s, 100U, 1);
     CHECK(s.phase == TASK3_RUNNING && !s.initialized);
     CHECK(NEAR(s.control_reference.position,
-               Task3_Reference(TASK3_PHASE_LEAD_MS).position + 7.0f, 0.001f));
+               Task3_Reference(TASK3_PHASE_LEAD_MS).position + TASK3_CONTROL_OFFSET_MM, 0.001f));
     Task3_Update(&s, &g, 0, 99, 0, 0);
     CHECK(!s.initialized && s.samples == 0); /* Pre-start frame. */
     CHECK(Task3_Update(&s, &g, 0, 100, 2, 0) == 2.0f);
@@ -55,11 +160,11 @@ int task_test(void)
         CHECK(fabsf(u - previous) <= 70.0f*(elapsed-last)*0.001f + 0.001f);
         CHECK(fabsf(s.reference.position) <= 80.001f);
         Task3Reference led = Task3_Reference(elapsed + TASK3_PHASE_LEAD_MS);
-        CHECK(NEAR(s.control_reference.position, led.position + 7.0f, 0.001f));
+        CHECK(NEAR(s.control_reference.position, led.position + TASK3_CONTROL_OFFSET_MM, 0.001f));
         CHECK(NEAR(s.control_reference.velocity, led.velocity, 0.001f));
         CHECK(NEAR(s.control_reference.acceleration, led.acceleration, 0.001f));
         CHECK(NEAR(g.setpoint, r.position, 0.001f));
-        CHECK(NEAR(g.p_out, g.Kp * (led.position + 7.0f - s.position), 0.001f));
+        CHECK(NEAR(g.p_out, g.Kp * (led.position + TASK3_CONTROL_OFFSET_MM - s.position), 0.001f));
         previous = u; last = elapsed;
     }
     CHECK(s.samples == 361 && s.violations == 0 && s.max_error < 0.001f);
