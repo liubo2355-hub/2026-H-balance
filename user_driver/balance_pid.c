@@ -14,6 +14,7 @@
 #include "task1.h"
 #include "task2.h"
 #include "task3.h"
+#include "task3_angle.h"
 #include "motor.h"
 #include "encoder.h"
 #include "mspm0_k230_comm.h"
@@ -42,7 +43,7 @@ float g_task1_kff2 = 0.0f;
 #define BALANCE_DIRECTION_SIGN   (-1.0f)
 
 /* 机械参数 */
-#define BALANCE_NEUTRAL_ANGLE_DEG  39.0f
+#define BALANCE_NEUTRAL_ANGLE_DEG  38.8f
 #define BALANCE_MAX_ANGLE_DEG      30.0f
 #define BALANCE_MIN_TARGET_DEG (BALANCE_NEUTRAL_ANGLE_DEG - BALANCE_MAX_ANGLE_DEG)
 #define BALANCE_MAX_TARGET_DEG (BALANCE_NEUTRAL_ANGLE_DEG + BALANCE_MAX_ANGLE_DEG)
@@ -114,11 +115,13 @@ static uint32_t     s_last_motor_freq  = 0;  // 上次电机频率，防每周�
 static Task1 s_task1;
 static Task2 s_task2;
 static Task3 s_task3;
+static Task3Angle s_task3_angle;
 static float s_task3_ka;
 /* TASK 3 默认增益（上板试调初值） */
 float g_task3_kp = 0.10f;
 float g_task3_kv = 0.10f;
 float g_task3_ka = TASK3_DEFAULT_KA;
+float g_task3_ka_negative = TASK3_NEGATIVE_KA;
 float g_task2_kp = 0.10f;
 float g_task2_ki = 0.035f;
 float g_task2_kd = 0.07f;
@@ -154,6 +157,7 @@ void Balance_Init(void)
     s_last_error     = 0.0f;
     s_last_velocity  = 0.0f;
     s_timeout_count  = 0;
+    Task3Angle_Reset(&s_task3_angle);
 
     Encoder_SetZero(ENCODER_AXIS_X);
 }
@@ -267,6 +271,35 @@ void Balance_Control(void)
     while (angle_err < -180.0f) angle_err += 360.0f;
 
     /* 滞回：停止时用宽阈值防误触发，运行中用窄阈值坚持到位 */
+    if (s_bal_state == BAL_STATE_TASK3) {
+        s_debug_pre = Task3Angle_Feedforward(&s_task3_angle, s_target_angle,
+                                             sys_tick_ms, fresh,
+                                             TASK3_ANGLE_DEFAULT_GAIN);
+        int32_t signed_freq = Task3Angle_Frequency(
+            angle_err, s_debug_pre, s_last_motor_dir != -1);
+        if (signed_freq == 0) {
+            if (s_last_motor_dir != -1) Motor_Stop(MOTOR_AXIS_X);
+            s_last_motor_dir = -1;
+            s_last_motor_freq = 0U;
+            return;
+        }
+
+        uint8_t ff_dir = signed_freq > 0 ? 1U : 0U;
+        uint32_t ff_freq = (uint32_t)(signed_freq > 0 ? signed_freq : -signed_freq);
+        if ((int)ff_dir != s_last_motor_dir) {
+            Motor_Stop(MOTOR_AXIS_X);
+            Motor_SetDirection(MOTOR_AXIS_X, ff_dir);
+            s_last_motor_dir = (int)ff_dir;
+        }
+        if (!Motor_IsBusy(MOTOR_AXIS_X) ||
+            (int)ff_dir != s_last_motor_dir || ff_freq != s_last_motor_freq) {
+            Motor_StartContinuous(ff_freq, ff_dir);
+            s_last_motor_dir = (int)ff_dir;
+            s_last_motor_freq = ff_freq;
+        }
+        return;
+    }
+
     if (s_last_motor_dir == -1) {
         if (fabsf(angle_err) <= CL_START_THRESHOLD_DEG) return;
     } else {
@@ -376,13 +409,16 @@ void Balance_StartTask3(void)
     PID_Reset(&balance_pid);
     Profile_Reset(&s_profile);
     Task3_Start(&s_task3, now, ready);
+    Task3Angle_Reset(&s_task3_angle);
     s_bal_state = BAL_STATE_TASK3;
     balance_pid.setpoint = 0.0f;
     balance_pid.Kp = g_task3_kp;
     balance_pid.Ki = 0.0f;
     balance_pid.Kd = g_task3_kv;
     g_task3_ka = Task3_LimitKa(g_task3_ka);
+    g_task3_ka_negative = Task3_LimitKa(g_task3_ka_negative);
     s_task3_ka = g_task3_ka;
+    s_task3.negative_ka = g_task3_ka_negative;
     s_target_angle = BALANCE_NEUTRAL_ANGLE_DEG;
     s_go_home = s_car_start_flag = s_beep_count = 0;
     s_timeout_count = 0U;
@@ -604,7 +640,7 @@ void Balance_CaptureDebug(uint32_t now, uint32_t dt)
         s_debug.profile_reference = s_task3.reference.velocity;
         s_debug.stopping_distance = 0.0f;
         s_debug.braking = s_debug.settled = 0U;
-        s_debug.kff_used = s_task3_ka;
+        s_debug.kff_used = s_task3.ka_used;
         s_debug.rx_timeout = s_timeout_count > TASK3_VISION_AGE_MS / CL_CTRL_PERIOD_MS;
     }
     uint32_t primask = __get_PRIMASK();

@@ -10,9 +10,9 @@
 #define TASK3_SLEW_DEG_S 70.0f
 #define TASK3_VISION_AGE_MS 100U
 #define TASK3_PHASE_LEAD_MS 110U /* 相位超前；95 ms 上板试调变差后恢复为 110 ms */
-#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 39.0° */
-#define TASK3_DEFAULT_KA 0.012f /* 试调初值，非实测对象逆模型 */
-#define TASK3_MAX_KA 0.020f     /* 限幅后经 1.5 总增益，前馈峰值约 ≤5.93° */
+#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 38.8° */
+#define TASK3_DEFAULT_KA 0.021f /* 试调初值，非实测对象逆模型 */
+#define TASK3_NEGATIVE_KA 0.012f /* 负位置半周降低前馈，抑制 -80→0 正向超调 */
 #define TASK3_BIAS_GAIN 0.03f   /* 每个完整周期：deg / 平均误差 mm；0.02→0.03 略加快 */
 #define TASK3_BIAS_STEP_DEG 0.3f /* 单周期最大步进；0.2→0.3 */
 #define TASK3_BIAS_LIMIT_DEG 2.0f
@@ -23,7 +23,7 @@ typedef struct { float position, velocity, acceleration; } Task3Reference;
 typedef struct {
     uint32_t start, tick, elapsed_ms, samples, violations;
     uint8_t phase, initialized;
-    float position, velocity, command, error, max_error, ff;
+    float position, velocity, command, error, max_error, ff, ka_used, negative_ka;
     float bias_deg, cycle_mean_error, cycle_error_area;
     uint32_t cycle_coverage_ms, bias_cycles;
     uint8_t output_limit_flags, cycle_limit_flags, bias_blocked;
@@ -38,7 +38,8 @@ static inline float Task3_Clamp(float x, float lo, float hi)
 
 static inline float Task3_LimitKa(float ka)
 {
-    return isfinite(ka) ? Task3_Clamp(ka, 0.0f, TASK3_MAX_KA) : 0.0f;
+    /* Keep the sign-safe lower bound, but allow menu values above 0.021. */
+    return isfinite(ka) ? (ka < 0.0f ? 0.0f : ka) : 0.0f;
 }
 
 /* 按 UART 收包时刻对齐参考轨迹；相机曝光/推理延迟未知，此处不补偿。 */
@@ -60,6 +61,9 @@ static inline void Task3_Start(Task3 *s, uint32_t now, int ready)
     s->reference = Task3_Reference(0U);
     s->control_reference = Task3_Reference(TASK3_PHASE_LEAD_MS);
     s->control_reference.position += TASK3_CONTROL_OFFSET_MM;
+    /* The application supplies Ka- after starting; zero keeps standalone
+     * controller tests and callers with Ka=0 free of hidden feed-forward. */
+    s->negative_ka = 0.0f;
     s->phase = ready ? TASK3_RUNNING : TASK3_BAD_START;
 }
 
@@ -167,7 +171,9 @@ static inline float Task3_Update(Task3 *s, PID_TypeDef *g, float measured,
     g->p_out = g->Kp * g->last_error;
     g->d_out = g->Kd * (s->control_reference.velocity - s->velocity);
     g->i_out = 0.0f;
-    s->ff = Task3_LimitKa(ka) * s->control_reference.acceleration;
+    float ka_used = s->reference.position < 0.0f ? s->negative_ka : ka;
+    s->ka_used = Task3_LimitKa(ka_used);
+    s->ff = s->ka_used * s->control_reference.acceleration;
     g->raw_out = 1.5f * (g->p_out + g->d_out + s->ff) + s->bias_deg;
     s->output_limit_flags = (g->raw_out >= g->output_max ? 1U : 0U) |
                             (g->raw_out <= g->output_min ? 2U : 0U);

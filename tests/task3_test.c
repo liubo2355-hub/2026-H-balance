@@ -199,16 +199,17 @@ int task_test(void)
     /* Isolate feedforward from feedback to check endpoint direction and scale.
      * These are controller tests, not open-loop instructions for the hardware. */
     CHECK(Task3_LimitKa(-1.0f) == 0.0f);
-    CHECK(Task3_LimitKa(1.0f) == TASK3_MAX_KA);
+    CHECK(Task3_LimitKa(1.0f) == 1.0f);
     CHECK(Task3_LimitKa(NAN) == 0.0f);
     for (unsigned trial = 0; trial < 3; ++trial) {
         Task3_Start(&s, 0, 1); g = gains(); g.Kp = g.Kd = 0;
         float ka = trial == 0 ? 0 : (trial == 1 ? TASK3_DEFAULT_KA : 1.0f);
+        s.negative_ka = ka;
         previous = Task3_Update(&s, &g, 0, 0, 0, ka);
         for (uint32_t t = 20; t <= 4000; t += 20) {
             float u = Task3_Update(&s, &g, 0, t, 0, ka);
             CHECK(fabsf(u - previous) <= 1.401f);
-            CHECK(fabsf(u) <= 7.7f);
+            CHECK(fabsf(u) <= 30.001f);
             if (trial == 0) CHECK(NEAR(u, 0.0f, 0.001f) && s.ff == 0);
             CHECK(NEAR(g.raw_out, 1.5f * s.ff, 0.001f));
             /* Verify restoring feed-forward polarity at both extrema. */
@@ -218,5 +219,16 @@ int task_test(void)
             previous = u;
         }
     }
+
+    /* Ka+ and Ka- are independent values selected by reference position. */
+    Task3_Start(&s, 0, 1); g = gains(); g.Kp = g.Kd = 0;
+    s.negative_ka = 0.025f;
+    Task3_Update(&s, &g, 0, 0, 0, 0.021f);
+    for (uint32_t t = 20; t <= 1000; t += 20)
+        Task3_Update(&s, &g, 0, t, 0, 0.021f);
+    CHECK(NEAR(s.ka_used, 0.021f, 0.000001f));
+    for (uint32_t t = 1020; t <= 3000; t += 20)
+        Task3_Update(&s, &g, 0, t, 0, 0.021f);
+    CHECK(NEAR(s.ka_used, 0.025f, 0.000001f));
     return 0;
 }

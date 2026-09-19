@@ -89,7 +89,7 @@ extern float g_task1_kd;
 extern float g_task1_kff;
 extern float g_task1_kff2;
 extern float g_task2_kp, g_task2_ki, g_task2_kd, g_task2_kff, g_task2_kff2;
-extern float g_task3_kp, g_task3_kv, g_task3_ka;
+extern float g_task3_kp, g_task3_kv, g_task3_ka, g_task3_ka_negative;
 
 /** 预动作参数 (菜单可调) */
 extern float    g_pre_action_angle_deg;   // 预动作抬升角度 a

@@ -97,7 +97,8 @@ static const TuneParamDef s_task2_params[] = {
 static const TuneParamDef s_task3_params[] = {
     {"Kp", PT_FLOAT, &g_task3_kp, 0.01f},
     {"Kv", PT_FLOAT, &g_task3_kv, 0.01f},
-    {"Ka", PT_FLOAT, &g_task3_ka, 0.001f},
+    {"Ka+", PT_FLOAT, &g_task3_ka, 0.001f},
+    {"Ka-", PT_FLOAT, &g_task3_ka_negative, 0.001f},
 };
 static const struct {
     const char         *name;
@@ -107,7 +108,7 @@ static const struct {
     {"Balance Profile", s_pid_params, 3},
     {"TASK 1",    s_seq_params, 5},
     {"TASK 2",    s_task2_params, 3},
-    {"TASK 3",    s_task3_params, 3},
+    {"TASK 3",    s_task3_params, 4},
 };
 #define TUNE_CATEGORY_COUNT ((int)(sizeof(s_tune_cats) / sizeof(s_tune_cats[0])))
 
