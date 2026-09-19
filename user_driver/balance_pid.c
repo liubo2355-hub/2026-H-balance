@@ -25,9 +25,9 @@
  * ================================================================ */
 
 /* PID 系数 (全局变量, 菜单可调) */
-float g_balance_kp = 0.10f;
+float g_balance_kp = 0.080f;
 float g_balance_ki = 0.035f;
-float g_balance_kd = 0.07f;
+float g_balance_kd = 0.080f;
 float g_balance_kff = 0.0f;
 float g_balance_kff2 = 0.0f;
 
