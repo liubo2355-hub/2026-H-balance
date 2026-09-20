@@ -25,7 +25,7 @@ static int bias_test(void)
         else if (t < 16000) CHECK(NEAR(s.bias_deg, 0.3f, 0.0001f));
         else CHECK(NEAR(s.bias_deg, 0.6f, 0.0001f));
         CHECK(NEAR(g.raw_out, s.bias_deg, 0.0001f));
-        CHECK(fabsf(s.command-previous_command) <= 70*(t-previous_tick)*0.001f+0.0001f);
+        CHECK(fabsf(s.command-previous_command) <= 75*(t-previous_tick)*0.001f+0.0001f);
         CHECK(NEAR(s.error, 10, 0.0001f) && s.violations == 0);
         previous_command=s.command; previous_tick=t;
     }
@@ -134,7 +134,7 @@ int task_test(void)
     Task3_Start(&s, 100U, 1);
     CHECK(s.phase == TASK3_RUNNING && !s.initialized);
     CHECK(NEAR(s.control_reference.position,
-               Task3_Reference(TASK3_PHASE_LEAD_MS).position + TASK3_CONTROL_OFFSET_MM, 0.001f));
+               Task3_Reference(TASK3_PHASE_LEAD_POS_MS).position + TASK3_CONTROL_OFFSET_MM, 0.001f));
     Task3_Update(&s, &g, 0, 99, 0, 0);
     CHECK(!s.initialized && s.samples == 0); /* Pre-start frame. */
     CHECK(Task3_Update(&s, &g, 0, 100, 2, 0) == 2.0f);
@@ -143,11 +143,14 @@ int task_test(void)
     CHECK(s.samples == 1 && s.command == previous); /* Duplicate. */
     Task3_Update(&s, &g, 0, 122, 2, 0);
     CHECK(s.reference.velocity > 125.0f && g.d_out > 8.0f);
-    CHECK(fabsf(s.command - previous) <= 1.541f);
+    CHECK(fabsf(s.command - previous) <= 1.651f);
 
     /* Two ideal measured cycles at ~45 FPS: no hidden endpoint dwell,
      * no 40mm/s cap, no false error violations; bounded motor command. */
     Task3_Start(&s, 100U, 1); g = gains();
+    /* Exercise non-default menu values through both half cycles. */
+    s.lead_pos_ms = 123U;
+    s.lead_neg_ms = 97U;
     previous = Task3_Update(&s, &g, 0, 100, 0, 0);
     uint32_t last = 0;
     for (uint32_t i = 1; i <= 360; ++i) {
@@ -155,9 +158,10 @@ int task_test(void)
         r = Task3_Reference(elapsed);
         float u = Task3_Update(&s, &g, r.position, 100U + elapsed, 0, 0);
         CHECK(s.phase == TASK3_RUNNING && isfinite(u) && fabsf(u) <= 30.0f);
-        CHECK(fabsf(u - previous) <= 70.0f*(elapsed-last)*0.001f + 0.001f);
+        CHECK(fabsf(u - previous) <= 75.0f*(elapsed-last)*0.001f + 0.001f);
         CHECK(fabsf(s.reference.position) <= 80.001f);
-        Task3Reference led = Task3_Reference(elapsed + TASK3_PHASE_LEAD_MS);
+        Task3Reference led = Task3_Reference(
+            elapsed + (r.position < 0.0f ? s.lead_neg_ms : s.lead_pos_ms));
         CHECK(NEAR(s.control_reference.position, led.position + TASK3_CONTROL_OFFSET_MM, 0.001f));
         CHECK(NEAR(s.control_reference.velocity, led.velocity, 0.001f));
         CHECK(NEAR(s.control_reference.acceleration, led.acceleration, 0.001f));
@@ -208,7 +212,7 @@ int task_test(void)
         previous = Task3_Update(&s, &g, 0, 0, 0, ka);
         for (uint32_t t = 20; t <= 4000; t += 20) {
             float u = Task3_Update(&s, &g, 0, t, 0, ka);
-            CHECK(fabsf(u - previous) <= 1.401f);
+            CHECK(fabsf(u - previous) <= 1.501f);
             CHECK(fabsf(u) <= 30.001f);
             if (trial == 0) CHECK(NEAR(u, 0.0f, 0.001f) && s.ff == 0);
             CHECK(NEAR(g.raw_out, 1.5f * s.ff, 0.001f));

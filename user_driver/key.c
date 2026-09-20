@@ -69,6 +69,8 @@ static float _tune_get(const TuneParamDef *p) {
     return (float)*(uint32_t*)p->ptr;
 }
 static void _tune_set(const TuneParamDef *p, float val) {
+    if ((p->ptr == &g_task3_lead_pos_ms || p->ptr == &g_task3_lead_neg_ms)
+        && val < 0.0f) val = 0.0f;
     if (p->type == PT_FLOAT) *(float*)p->ptr = val;
     else *(uint32_t*)p->ptr = (uint32_t)val;
 }
@@ -99,6 +101,8 @@ static const TuneParamDef s_task3_params[] = {
     {"Kv", PT_FLOAT, &g_task3_kv, 0.01f},
     {"Ka+", PT_FLOAT, &g_task3_ka, 0.001f},
     {"Ka-", PT_FLOAT, &g_task3_ka_negative, 0.001f},
+    {"Lead+ ms", PT_UINT32, &g_task3_lead_pos_ms, 1.0f},
+    {"Lead- ms", PT_UINT32, &g_task3_lead_neg_ms, 1.0f},
 };
 static const struct {
     const char         *name;
@@ -108,7 +112,7 @@ static const struct {
     {"Balance Profile", s_pid_params, 3},
     {"TASK 1",    s_seq_params, 5},
     {"TASK 2",    s_task2_params, 3},
-    {"TASK 3",    s_task3_params, 4},
+    {"TASK 3",    s_task3_params, 6},
 };
 #define TUNE_CATEGORY_COUNT ((int)(sizeof(s_tune_cats) / sizeof(s_tune_cats[0])))
 

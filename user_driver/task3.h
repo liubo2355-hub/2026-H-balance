@@ -7,9 +7,11 @@
 #define TASK3_AMPLITUDE_MM 80.0f
 #define TASK3_PERIOD_MS 4000U
 #define TASK3_ERROR_LIMIT_MM 15.0f
-#define TASK3_SLEW_DEG_S 70.0f
+#define TASK3_SLEW_DEG_S 75.0f
 #define TASK3_VISION_AGE_MS 100U
-#define TASK3_PHASE_LEAD_MS 110U /* 相位超前；95 ms 上板试调变差后恢复为 110 ms */
+#define TASK3_PHASE_LEAD_MS 110U /* 默认相位超前 */
+#define TASK3_PHASE_LEAD_POS_MS 118U /* 正位置半周 */
+#define TASK3_PHASE_LEAD_NEG_MS 102U /* 负位置半周 */
 #define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 38.7° */
 #define TASK3_DEFAULT_KA 0.021f /* 试调初值，非实测对象逆模型 */
 #define TASK3_MAX_KA 1.0f       /* 菜单 Ka 上限；最终输出仍受角度和变化率限制 */
@@ -23,6 +25,7 @@ enum { TASK3_RUNNING = 1, TASK3_BAD_START = 6, TASK3_VISION_LOST = 7 };
 typedef struct { float position, velocity, acceleration; } Task3Reference;
 typedef struct {
     uint32_t start, tick, elapsed_ms, samples, violations;
+    uint32_t lead_pos_ms, lead_neg_ms;
     uint8_t phase, initialized;
     float position, velocity, command, error, max_error, ff, ka_used, negative_ka;
     float bias_deg, cycle_mean_error, cycle_error_area;
@@ -31,6 +34,11 @@ typedef struct {
     Task3Reference reference;         /* 未超前参考，用于评分/遥测 */
     Task3Reference control_reference; /* 相位超前后的控制参考 */
 } Task3;
+
+static inline uint32_t Task3_PhaseLeadMs(const Task3 *s, float position)
+{
+    return position < 0.0f ? s->lead_neg_ms : s->lead_pos_ms;
+}
 
 static inline float Task3_Clamp(float x, float lo, float hi)
 {
@@ -57,9 +65,11 @@ static inline Task3Reference Task3_Reference(uint32_t elapsed_ms)
 static inline void Task3_Start(Task3 *s, uint32_t now, int ready)
 {
     *s = (Task3){0};
+    s->lead_pos_ms = TASK3_PHASE_LEAD_POS_MS;
+    s->lead_neg_ms = TASK3_PHASE_LEAD_NEG_MS;
     s->start = now;
     s->reference = Task3_Reference(0U);
-    s->control_reference = Task3_Reference(TASK3_PHASE_LEAD_MS);
+    s->control_reference = Task3_Reference(Task3_PhaseLeadMs(s, s->reference.position));
     s->control_reference.position += TASK3_CONTROL_OFFSET_MM;
     s->negative_ka = 0.0f;
     s->phase = ready ? TASK3_RUNNING : TASK3_BAD_START;
@@ -140,7 +150,8 @@ static inline float Task3_Update(Task3 *s, PID_TypeDef *g, float measured,
     float previous_error = s->error;
     s->elapsed_ms = tick - s->start;
     s->reference = Task3_Reference(s->elapsed_ms);
-    s->control_reference = Task3_Reference(s->elapsed_ms + TASK3_PHASE_LEAD_MS);
+    s->control_reference = Task3_Reference(
+        s->elapsed_ms + Task3_PhaseLeadMs(s, s->reference.position));
     /* 常值位置偏置不影响速度/加速度；评分与加速度前馈仍用原始正弦。 */
     s->control_reference.position += TASK3_CONTROL_OFFSET_MM;
     s->error = s->reference.position - measured;
