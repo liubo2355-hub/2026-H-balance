@@ -6,8 +6,11 @@
 #include "pid.h"
 
 /* 改编自 LiterarySheng/2026TIcup_Hsubject_project 的 BallBalance_Update。
- * 本工程单位：mm、秒、电机角度(度)，不是像素/脉冲。
- * 下列常量为本机构试调初值，非已标定转换系数。
+ * 单位 mm、s、倾角 deg。不是像素/脉冲。下列常量为本机构试调初值。
+ *
+ * 算法：把位置误差变成允许速度（梯形距离-速度：v_max、a 决定刹车距离），
+ * 再 PD+有条件 Ki 去追这条速度参考。到位滞回锁死输出，防中心附近抖。
+ * 倾角限速：保持 27°/s，刹车 70°/s，指令反号 150°/s。
  */
 #define PROFILE_ACCEL_MM_S2       100.0f
 #define PROFILE_MAX_SPEED_MM_S     40.0f

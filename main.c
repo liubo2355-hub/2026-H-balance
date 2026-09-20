@@ -35,11 +35,11 @@ void SysTick_Handler(void)
     control_tick_acc++;
     if (encoder_tick_acc >= 5) {
         encoder_tick_acc = 0;
-        Encoder_Tick(5);
+        Encoder_Tick(5); /* 5 ms 积脉冲 → 角度 */
     }
     if (control_tick_acc >= CL_CTRL_PERIOD_MS) {
         control_tick_acc = 0;
-        g_cl_trigger = 1;
+        g_cl_trigger = 1; /* 主循环跑 Balance_Control + 按键 + VOFA */
     }
 }
 

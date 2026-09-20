@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <math.h>
 
+/* TASK1：smoothstep 斜到 +65 mm，连续稳定 4 s，再斜到 −60 mm 再稳 4 s。
+ * 闭环用共用 Profile；端点静摩擦另加小倾角辅助，不进 TASK2/3。
+ */
 #define TASK1_POSITIVE_TARGET_MM 65.0f
 
 #define TASK1_ENDPOINT_ASSIST_DEG 1.5f

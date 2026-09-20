@@ -4,20 +4,24 @@
 #include <math.h>
 #include "pid.h"
 
+/* TASK3：评分 80*sin(ωt)、ω=π/2 rad/s。控制用超前参考 + 常值位置偏置 + PD + Ka。
+ * u = 1.5*(Kp*e_ctrl + Kv*(v_ctrl − v_hat) + Ka*a_ctrl) + bias_deg，再 75°/s 限速。
+ * e 评分 = x_ref − 实测；启动与超差均计入 violations。视觉时标对齐，不补偿未知曝光延迟。
+ */
 #define TASK3_AMPLITUDE_MM 80.0f
 #define TASK3_PERIOD_MS 4000U
 #define TASK3_ERROR_LIMIT_MM 15.0f
 #define TASK3_SLEW_DEG_S 75.0f
 #define TASK3_VISION_AGE_MS 100U
-#define TASK3_PHASE_LEAD_MS 110U /* 默认相位超前 */
-#define TASK3_PHASE_LEAD_POS_MS 118U /* 正位置半周 */
-#define TASK3_PHASE_LEAD_NEG_MS 102U /* 负位置半周 */
-#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 38.7° */
-#define TASK3_DEFAULT_KA 0.021f /* 试调初值，非实测对象逆模型 */
-#define TASK3_MAX_KA 1.0f       /* 菜单 Ka 上限；最终输出仍受角度和变化率限制 */
-#define TASK3_NEGATIVE_KA 0.012f /* 负位置半周默认前馈 */
-#define TASK3_BIAS_GAIN 0.03f   /* 每个完整周期：deg / 平均误差 mm；0.02→0.03 略加快 */
-#define TASK3_BIAS_STEP_DEG 0.3f /* 单周期最大步进；0.2→0.3 */
+#define TASK3_PHASE_LEAD_MS 110U /* 兼容旧单一超前；实际用正/负半周 */
+#define TASK3_PHASE_LEAD_POS_MS 118U /* 未超前 x_ref≥0：加大超前压回程滞后 */
+#define TASK3_PHASE_LEAD_NEG_MS 102U
+#define TASK3_CONTROL_OFFSET_MM 8.2f /* 只加在控制位置，补偿中性角/重力；不改评分正弦 */
+#define TASK3_DEFAULT_KA 0.021f /* 正半周试调初值，不是辨识出的逆模型 */
+#define TASK3_MAX_KA 1.0f
+#define TASK3_NEGATIVE_KA 0.012f
+#define TASK3_BIAS_GAIN 0.03f   /* 每满 4 s：Δbias = clamp(0.03*周期平均 e, ±0.3°) */
+#define TASK3_BIAS_STEP_DEG 0.3f
 #define TASK3_BIAS_LIMIT_DEG 2.0f
 #define TASK3_BIAS_WARMUP_MS (2U * TASK3_PERIOD_MS)
 
@@ -37,6 +41,7 @@ typedef struct {
 
 static inline uint32_t Task3_PhaseLeadMs(const Task3 *s, float position)
 {
+    /* 用评分正弦的位置符号选半周，不用超前后的位置。 */
     return position < 0.0f ? s->lead_neg_ms : s->lead_pos_ms;
 }
 
@@ -175,11 +180,13 @@ static inline float Task3_Update(Task3 *s, PID_TypeDef *g, float measured,
     float previous = s->position;
     s->position += dt / (0.015f + dt) * (measured - s->position);
     float raw_v = Task3_Clamp((s->position - previous) / dt, -500.0f, 500.0f);
+    /* τ≈25 ms 速度滤波：过小则 Kv 把视觉噪声打成刹车尖峰。 */
     s->velocity += dt / (0.025f + dt) * (raw_v - s->velocity);
     g->last_error = s->control_reference.position - s->position;
     g->p_out = g->Kp * g->last_error;
     g->d_out = g->Kd * (s->control_reference.velocity - s->velocity);
     g->i_out = 0.0f;
+    /* 半周 Ka：用未超前 x_ref 的符号，避免随相位超前提前切换半周。 */
     float ka_used = s->reference.position < 0.0f ? s->negative_ka : ka;
     s->ka_used = Task3_LimitKa(ka_used);
     s->ff = s->ka_used * s->control_reference.acceleration;

@@ -6,10 +6,10 @@
 
 /**
  * @file    pid.h
- * @brief   位置式 PID 控制器（可复用）
+ * @brief   位置式 PID 结构体（调参/遥测字段）
  *
- * 公式: u(k) = Kp*e(k) + Ki*Σe(i) + Kd*(e(k)-e(k-1))
- * 特性: 积分分离 + 积分限幅 + 输出限幅
+ * 普通模式与 TASK1/2 的真正更新在 Profile_Update，TASK3 在 Task3_Update。
+ * 平衡环不调用 PID_Update()。Kd 在平衡里表示 Kv（deg/(mm/s)）。
  */
 
 #ifndef PID_H

@@ -3,9 +3,37 @@
  * @date      2026-08-01
  */
 
-
-/* 小球平衡控制：距离速度规划 + 位置/速度反馈。
- * 单位与调参见 balance_profile.h 和 docs/balance_profile.md。
+/*
+ * 小球平衡：外环（视觉 mm）→ 梁倾角指令（deg）→ 内环（编码器 + D36A STEP）。
+ *
+ * 分层
+ *   外环：仅在新且有效的 K230 帧上更新（约 50 fps）。TASK1/2 走 Profile 距离-速度规划；
+ *         TASK3 走独立 PD+Ka（无 Ki）。无新帧时保持上一拍倾角，只跑内环。
+ *   内环：每 20 ms。angle_err = 目标角 − 编码器；STEP 频率 ≈ 160 Hz/°，夹在 200~800 Hz。
+ *         滞回 1.0° 才启动、0.3° 才停，方向变化先停再改 DIR。
+ *   映射：target = 38.7 + (−1)*u。正 u 对应减小编码器目标角。
+ *         上电 Encoder_SetZero，机械中性指令为 38.7°；相对中性角 ±30° 限幅。
+ *
+ * 调参原则（一次只动一类，改完重启对应任务，用 serial_monitor 看 tracking_error）
+ *   1. 先机械：确认方向符号、中性角、限位不碰。方向反了先改 BALANCE_DIRECTION_SIGN。
+ *   2. TASK1/2（点到点）：先 PROFILE_ACCEL / MAX_SPEED，再 Kp、Kv(=Kd)、Ki。
+ *      到位抖 → 降 Kp 或加强 settled 区；到不了/爬行 → 略加 Kp 或 TASK1 端点辅助。
+ *      过冲 → 提前制动（ACCEL）或加大 Kv。斜坡时间只改轨迹，不改正则化增益。
+ *   3. TASK3（±80 mm / 4 s，|e|≤15 mm，启动瞬态计入）：
+ *      评分轨迹永远是 80*sin(ωt)，ω=π/2。控制轨迹另加相位超前与 CONTROL_OFFSET。
+ *      顺序：OFFSET（消直流偏）→ Lead+/Lead−（消滞后）→ Kp → Kv → Ka+/Ka− → 周期 bias。
+ *      菜单改 Lead/Ka 后必须重新 Start TASK3 才快照进运行态。
+ *      回程超差需结合速度反馈、75°/s 指令限速和内环跟随误差分析，不能仅凭位置误差定因。
+ *      终稿1仅在 TASK3 内环启用 Angle FF=0.2；它与外环加速度前馈 Ka 是两条不同路径。
+ *      饱和时禁止同向再累 bias，避免积分冲限位。
+ *   4. 判据：看 RMS、最大 |e|、超 15 mm 比例、相位，不要只看平均误差。全程含启动。
+ *
+ * 符号对照（菜单名）
+ *   Kp     deg/mm          位置误差
+ *   Kv     deg/(mm/s)      速度误差；结构体字段叫 Kd，不是离散 de/dt
+ *   Ki     仅 Profile      TASK3 强制 0
+ *   Ka+/−  deg/(mm/s²)     加速度前馈，按未超前参考位置的正/负半周切换
+ *   Lead   ms              控制参考相对评分正弦的超前，补偿视觉+内环延迟
  */
 
 #include "balance_pid.h"
@@ -117,7 +145,7 @@ static Task2 s_task2;
 static Task3 s_task3;
 static Task3Angle s_task3_angle;
 static float s_task3_ka;
-/* TASK 3 默认增益（上板试调初值） */
+/* TASK 3 默认增益（上板试调初值）；Lead/Ka− 在 StartTask3 快照，运行中改菜单无效 */
 float g_task3_kp = 0.10f;
 float g_task3_kv = 0.10f;
 float g_task3_ka = TASK3_DEFAULT_KA;
@@ -161,7 +189,7 @@ void Balance_Init(void)
     s_timeout_count  = 0;
     Task3Angle_Reset(&s_task3_angle);
 
-    Encoder_SetZero(ENCODER_AXIS_X);
+    Encoder_SetZero(ENCODER_AXIS_X); /* 软件零点=初始化位姿；中性指令为 38.7° */
 }
 
 
@@ -214,7 +242,7 @@ void Balance_Control(void)
     s_debug_fresh = fresh;
     s_timeout_count = seen ? age / CL_CTRL_PERIOD_MS : BALANCE_ERROR_TIMEOUT_MS / CL_CTRL_PERIOD_MS + 1U;
 
-    /* 任务轨迹与到位/停留规则由 TaskN 维护；profile 把当前 setpoint 当终点。 */
+    /* 轨迹由 TaskN 维护。TASK1/2 把 setpoint 当 Profile 终点；TASK3 评分正弦只写遥测 setpoint。 */
     if (s_bal_state == BAL_STATE_AUTO_SEQ) {
         uint32_t duration = s_task1.phase == 1U ? g_auto_seq_phase0_ramp_ms : g_auto_seq_phase1_ramp_ms;
         Task1_Update(&s_task1, sys_tick_ms, sample_tick, position, fresh, valid, duration);
@@ -238,6 +266,7 @@ void Balance_Control(void)
     if (fresh) {
         s_last_error = position;
         s_last_velocity = velocity;
+        /* seed：把当前实测梁角映回控制器 u，避免外环首拍从 0 甩目标角。 */
         float seed = BALANCE_DIRECTION_SIGN *
             (Encoder_GetAngle(ENCODER_AXIS_X) - BALANCE_NEUTRAL_ANGLE_DEG);
         float output;
@@ -267,6 +296,7 @@ void Balance_Control(void)
         s_debug_saturated |= 1U;
     s_debug_raw = s_target_angle;
 
+    /* 内环：TASK3 合成角度反馈和目标角速度前馈；其他模式走后面的比例追角路径。 */
     float cur_angle = Encoder_GetAngle(ENCODER_AXIS_X);
     float angle_err = s_target_angle - cur_angle;
     while (angle_err >  180.0f) angle_err -= 360.0f;

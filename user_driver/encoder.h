@@ -30,7 +30,7 @@ int32_t Encoder_GetCount(EncoderAxis_t axis);
 float Encoder_GetAngle(EncoderAxis_t axis);
 /* 根据两次调用间的计数差计算角速度，单位为度/秒。 */
 float Encoder_CalcSpeedDps(EncoderAxis_t axis, uint32_t period_ms);
-void Encoder_SetZero(EncoderAxis_t axis);
+void Encoder_SetZero(EncoderAxis_t axis); /* Balance_Init 时调用：此后 GetAngle 相对该姿态 */
 void Encoder_SetZeroAll(void);
 /* 读取物理Z脉冲累计的有符号净圈数：正方向+1，反方向-1。 */
 int32_t Encoder_GetZCount(EncoderAxis_t axis);

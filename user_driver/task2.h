@@ -5,7 +5,10 @@
 
 #define TASK2_TURN_POSITION_MM 52.0f
 
-/* 阶段：1=+60，2=-60，3=O，4=完成，5=超时，6=起点不合格，7=越界。 */
+/* TASK2：O→+60→−60→O。前两段看到 |x|≥52 mm 就切段（不是等斜坡时间走完）。
+ * 斜坡 800/1400/800 ms 只给 Profile 当移动终点；最终回 O 需 |x|<10 mm、|v|<10 mm/s 连续 500 ms。
+ * |x|>70 mm 判越界。起点不合格则 phase=6。
+ */
 typedef struct {
     uint32_t start, ramp_start, stable_start, last_sample, stable_ms, elapsed_ms;
     float from;

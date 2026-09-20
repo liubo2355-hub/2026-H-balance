@@ -6,13 +6,9 @@
 
 /**
  * @file    key.c
- * @brief   按键驱动 + OLED 菜单系统
+ * @brief   四键 OLED 菜单：数据显示、点到点平衡、TASK1/2/3、调参
  *
- * 4 键: PB6(UP) PB7(DOWN) PB4(OK) PB5(BACK)
- *
- * 主菜单:
- *   > Show Data      — 实时显示 K230 数据 (x_mm, vx_mm_s)
- *   > Ball Balance   — 启动小球平衡 PID 控制
+ * TASK3 的 Lead/Ka 在 Balance_StartTask3 快照；调完须退出再进 TASK3。
  */
 
 #include "key.h"

@@ -4,9 +4,8 @@
  */
 
 
-/* 小球位置/速度规划控制器，带编码器角度内环反馈。
- * K230 位置(mm) → 滤波位置与估计速度 → 距离速度参考 → 电机目标角(度)。
- * 保留旧 API 名；详见 docs/balance_profile.md。
+/* 小球位置控制入口。实现与调参见 balance_pid.c 文件头。
+ * 外环：视觉 mm → 倾角指令；内环：编码器 → STEP 频率。API 名沿用 PID。
  */
 
 #ifndef BALANCE_PID_H
