@@ -10,9 +10,10 @@
 #define TASK3_SLEW_DEG_S 70.0f
 #define TASK3_VISION_AGE_MS 100U
 #define TASK3_PHASE_LEAD_MS 110U /* 相位超前；95 ms 上板试调变差后恢复为 110 ms */
-#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 38.8° */
+#define TASK3_CONTROL_OFFSET_MM 8.2f /* 首轮偏置试调：5.2 -> 8.2 mm，机械中性角为 38.7° */
 #define TASK3_DEFAULT_KA 0.021f /* 试调初值，非实测对象逆模型 */
-#define TASK3_NEGATIVE_KA 0.012f /* 负位置半周降低前馈，抑制 -80→0 正向超调 */
+#define TASK3_MAX_KA 1.0f       /* 菜单 Ka 上限；最终输出仍受角度和变化率限制 */
+#define TASK3_NEGATIVE_KA 0.012f /* 负位置半周默认前馈 */
 #define TASK3_BIAS_GAIN 0.03f   /* 每个完整周期：deg / 平均误差 mm；0.02→0.03 略加快 */
 #define TASK3_BIAS_STEP_DEG 0.3f /* 单周期最大步进；0.2→0.3 */
 #define TASK3_BIAS_LIMIT_DEG 2.0f
@@ -38,8 +39,7 @@ static inline float Task3_Clamp(float x, float lo, float hi)
 
 static inline float Task3_LimitKa(float ka)
 {
-    /* Keep the sign-safe lower bound, but allow menu values above 0.021. */
-    return isfinite(ka) ? (ka < 0.0f ? 0.0f : ka) : 0.0f;
+    return isfinite(ka) ? Task3_Clamp(ka, 0.0f, TASK3_MAX_KA) : 0.0f;
 }
 
 /* 按 UART 收包时刻对齐参考轨迹；相机曝光/推理延迟未知，此处不补偿。 */
@@ -61,8 +61,6 @@ static inline void Task3_Start(Task3 *s, uint32_t now, int ready)
     s->reference = Task3_Reference(0U);
     s->control_reference = Task3_Reference(TASK3_PHASE_LEAD_MS);
     s->control_reference.position += TASK3_CONTROL_OFFSET_MM;
-    /* The application supplies Ka- after starting; zero keeps standalone
-     * controller tests and callers with Ka=0 free of hidden feed-forward. */
     s->negative_ka = 0.0f;
     s->phase = ready ? TASK3_RUNNING : TASK3_BAD_START;
 }
