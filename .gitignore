@@ -27,3 +27,4 @@ __pycache__/
 *.py[cod]
 /qa_*/
 /template_qa_*/
+/.ti_appdata/
