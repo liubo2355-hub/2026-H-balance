@@ -21,3 +21,9 @@ build/
 # OS
 Thumbs.db
 .DS_Store
+
+# Python cache and temporary QA output
+__pycache__/
+*.py[cod]
+/qa_*/
+/template_qa_*/
